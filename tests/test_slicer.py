@@ -181,3 +181,14 @@ def test_cli_version_and_empty_python_file(tmp_path: Path, capsys: pytest.Captur
     payload = json.loads(capsys.readouterr().out)
     assert payload["original_lines"] == 0
     assert payload["sliced_lines"] == 0
+
+
+def test_class_level_type_alias_preserved_on_py312_plus():
+    import sys
+
+    if sys.version_info < (3, 12):
+        pytest.skip("PEP 695 type statement requires Python 3.12+")
+    src = "class Box:\n    type ItemId = int\n    def get(self) -> int:\n        return 1\n"
+    out = slice_python_code(src)
+    assert "type ItemId = int" in out
+    assert "return 1" not in out

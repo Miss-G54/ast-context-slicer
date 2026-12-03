@@ -30,6 +30,19 @@ class SliceResult:
     content: str
 
 
+_CLASS_KEEP_TYPES: tuple[type[ast.AST], ...] = tuple(
+    t
+    for t in (
+        ast.FunctionDef,
+        ast.AsyncFunctionDef,
+        ast.ClassDef,
+        ast.AnnAssign,
+        getattr(ast, "TypeAlias", None),
+    )
+    if t is not None
+)
+
+
 class OutlineTransformer(ast.NodeTransformer):
     """Collapse function/method bodies to ``...`` except for an optional target symbol."""
 
@@ -81,7 +94,7 @@ class OutlineTransformer(ast.NodeTransformer):
             for item in node.body:
                 if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                     retained.append(self.visit(item))
-                elif isinstance(item, ast.AnnAssign):
+                elif isinstance(item, _CLASS_KEEP_TYPES):
                     retained.append(item)
         finally:
             self._class_stack.pop()
