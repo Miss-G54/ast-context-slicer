@@ -165,3 +165,19 @@ def test_cli_json_no_header_and_missing_exit_code(tmp_path: Path, capsys: pytest
     rc_missing = main([str(tmp_path / "missing.py")])
     assert rc_missing == 1
     assert "not found" in capsys.readouterr().err.lower()
+
+
+def test_cli_version_and_empty_python_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    from ast_context_slicer import __version__
+
+    with pytest.raises(SystemExit) as exc_info:
+        main(["--version"])
+    assert exc_info.value.code == 0
+    assert __version__ in capsys.readouterr().out
+
+    empty_py = tmp_path / "empty.py"
+    empty_py.write_text("", encoding="utf-8")
+    assert main([str(empty_py), "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["original_lines"] == 0
+    assert payload["sliced_lines"] == 0

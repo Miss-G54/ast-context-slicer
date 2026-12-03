@@ -7,6 +7,7 @@ import json
 import sys
 from dataclasses import asdict
 
+from . import __version__
 from .slicer import format_slice_header, slice_path
 
 
@@ -15,6 +16,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ast-slice",
         description="Zero-dependency Python AST and text outline slicer for coding agents.",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
     )
     parser.add_argument("path", help="Path to the source file to slice")
     parser.add_argument(

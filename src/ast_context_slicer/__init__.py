@@ -8,7 +8,7 @@ from .slicer import (
     slice_text_fallback,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 __all__ = [
     "OutlineTransformer",
     "SliceResult",
