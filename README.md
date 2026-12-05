@@ -56,6 +56,12 @@ focused = slice_python_code(source_code, target=["helper", "Calculator.add"])
 report_text = slice_file("path/to/module.py", target="helper", include_header=True)
 ```
 
+## Measured Context Reduction
+
+Measured recursively across the 34-file [`gguf-supply-chain-shield`](https://github.com/Miss-G54/gguf-supply-chain-shield) Python package (`ast-slice src/gguf_shield --json`):
+- **Lines:** `6,500 -> 1,194` (**`-81.6%`**)
+- **Characters:** `254,279 -> 62,236` (**`-75.5%`**)
+
 ## Development
 
 ```bash
