@@ -6,9 +6,10 @@ import argparse
 import json
 import sys
 from dataclasses import asdict
+from pathlib import Path
 
 from . import __version__
-from .slicer import format_slice_header, slice_path
+from .slicer import format_slice_header, slice_paths
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -22,7 +23,18 @@ def build_parser() -> argparse.ArgumentParser:
         action="version",
         version=f"%(prog)s {__version__}",
     )
-    parser.add_argument("path", help="Path to the source file to slice")
+    parser.add_argument(
+        "paths",
+        nargs="+",
+        metavar="PATH",
+        help="One or more source files or directories to slice",
+    )
+    parser.add_argument(
+        "-g",
+        "--glob",
+        default=None,
+        help="Optional filename glob filter when slicing directories (e.g. '*.py')",
+    )
     parser.add_argument(
         "-t",
         "--target",
@@ -61,22 +73,32 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        result = slice_path(
-            args.path,
+        results = slice_paths(
+            args.paths,
             target=args.target,
             max_lines=args.max_lines,
             line_numbers=args.line_numbers,
+            glob_pattern=args.glob,
         )
     except (FileNotFoundError, OSError) as err:
         print(f"Error: {err}", file=sys.stderr)
         return 1
 
+    if not results:
+        print("Error: No matching source files found.", file=sys.stderr)
+        return 1
+
+    single_file_input = len(args.paths) == 1 and Path(args.paths[0]).is_file() and len(results) == 1
     if args.json:
-        print(json.dumps(asdict(result), ensure_ascii=False, indent=2))
-    elif args.no_header:
-        print(result.content)
-    else:
-        print(format_slice_header(result) + result.content)
+        payload = asdict(results[0]) if single_file_input else [asdict(r) for r in results]
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    rendered = [
+        res.content if args.no_header else format_slice_header(res) + res.content
+        for res in results
+    ]
+    print("\n\n".join(rendered))
     return 0
 
 

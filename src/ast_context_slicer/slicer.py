@@ -7,38 +7,11 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-_OUTLINE_PREFIXES = (
-    "export ",
-    "async function ",
-    "function ",
-    "class ",
-    "data class ",
-    "sealed class ",
-    "enum class ",
-    "interface ",
-    "type ",
-    "enum ",
-    "declare ",
-    "def ",
-    "async def ",
-    "pub async fn ",
-    "pub fn ",
-    "async fn ",
-    "fn ",
-    "pub struct ",
-    "struct ",
-    "pub enum ",
-    "pub trait ",
-    "trait ",
-    "impl ",
-    "func ",
-    "suspend fun ",
-    "fun ",
-    "object ",
-)
-_IMPORT_PREFIXES = ("import ", "from ", "use ", "package ", "#include ")
+from .discovery import iter_source_files
+from .fallback import slice_text_fallback
+
 _PYTHON_SUFFIXES = {".py", ".pyi", ".pyw"}
-_MAX_CLASS_ASSIGN_CHARS = 160
+_MAX_ASSIGN_CHARS = 160
 _DEF_TYPES = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 
 
@@ -76,9 +49,12 @@ def _normalize_targets(target: str | Sequence[str] | None) -> tuple[str, ...]:
     return tuple(item.strip() for item in target if item.strip())
 
 
-def _compact_class_assign(node: ast.Assign) -> ast.Assign:
-    """Keep concise class constants verbatim and collapse huge literal tables."""
-    if len(ast.unparse(node)) <= _MAX_CLASS_ASSIGN_CHARS:
+def _compact_assign(node: ast.Assign, targets: tuple[str, ...] = ()) -> ast.Assign:
+    """Keep concise constants verbatim and collapse oversized literal tables unless targeted."""
+    assigned_names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+    if any(name in targets for name in assigned_names):
+        return node
+    if len(ast.unparse(node)) <= _MAX_ASSIGN_CHARS:
         return node
     return ast.Assign(targets=node.targets, value=ast.Constant(value=Ellipsis))
 
@@ -120,6 +96,10 @@ class OutlineTransformer(ast.NodeTransformer):
         node.body = self._truncate_body(node)
         return node
 
+    def visit_Assign(self, node: ast.Assign) -> ast.AST:
+        """Collapse oversized module-level data tables unless explicitly targeted."""
+        return _compact_assign(node, self.target_symbols)
+
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.AST:
         """Keep full class when targeted; otherwise outline methods, fields, and nested classes."""
         if self._matches_target(node.name):
@@ -136,7 +116,7 @@ class OutlineTransformer(ast.NodeTransformer):
                 if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                     retained.append(self.visit(item))
                 elif isinstance(item, ast.Assign):
-                    retained.append(_compact_class_assign(item))
+                    retained.append(_compact_assign(item, self.target_symbols))
                 elif isinstance(item, _CLASS_KEEP_TYPES):
                     retained.append(item)
         finally:
@@ -220,41 +200,6 @@ def slice_python_code(
     return _annotate_line_numbers(unparsed, orig_spans)
 
 
-def _format_numbered_lines(items: Sequence[tuple[int, str]], line_numbers: bool) -> str:
-    if not line_numbers:
-        return "\n".join(line for _, line in items)
-    return "\n".join(f"L{num}: {line}" for num, line in items)
-
-
-def slice_text_fallback(
-    text: str,
-    max_lines: int = 100,
-    line_numbers: bool = False,
-) -> str:
-    """Extract top-level declarations and imports for non-Python files, or truncate cleanly."""
-    lines = text.splitlines()
-    if len(lines) <= max_lines:
-        return _format_numbered_lines(list(enumerate(lines, start=1)), line_numbers)
-
-    result: list[tuple[int, str]] = []
-    in_block = False
-    for idx, line in enumerate(lines, start=1):
-        stripped = line.strip()
-        if stripped.startswith(_OUTLINE_PREFIXES):
-            result.append((idx, line))
-            in_block = not stripped.endswith((";", "}"))
-        elif in_block and stripped.startswith(("}", ");")):
-            result.append((idx, line))
-            in_block = False
-        elif len(result) < max_lines and stripped.startswith(_IMPORT_PREFIXES):
-            result.append((idx, line))
-
-    if not result:
-        head = _format_numbered_lines(list(enumerate(lines[:max_lines], start=1)), line_numbers)
-        return head + f"\n... [Truncated: {len(lines)} lines total]"
-    return _format_numbered_lines(result[:max_lines], line_numbers)
-
-
 def slice_path(
     file_path: str,
     target: str | Sequence[str] | None = None,
@@ -270,7 +215,12 @@ def slice_path(
     if path.suffix.lower() in _PYTHON_SUFFIXES:
         sliced = slice_python_code(content, target=target, line_numbers=line_numbers)
     else:
-        sliced = slice_text_fallback(content, max_lines=max_lines, line_numbers=line_numbers)
+        sliced = slice_text_fallback(
+            content,
+            max_lines=max_lines,
+            line_numbers=line_numbers,
+            target=target,
+        )
 
     orig_lines = len(content.splitlines())
     new_lines = len(sliced.splitlines())
@@ -282,6 +232,26 @@ def slice_path(
         savings_percent=savings,
         content=sliced,
     )
+
+
+def slice_paths(
+    paths: Sequence[str | Path],
+    target: str | Sequence[str] | None = None,
+    max_lines: int = 120,
+    line_numbers: bool = False,
+    glob_pattern: str | None = None,
+) -> list[SliceResult]:
+    """Slice one or more files or directories recursively and return ``SliceResult`` entries."""
+    source_files = iter_source_files(paths, glob_pattern=glob_pattern)
+    return [
+        slice_path(
+            str(src_file),
+            target=target,
+            max_lines=max_lines,
+            line_numbers=line_numbers,
+        )
+        for src_file in source_files
+    ]
 
 
 def format_slice_header(result: SliceResult) -> str:

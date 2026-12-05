@@ -31,11 +31,16 @@ Or run directly without installation (`PYTHONPATH=src python3 -m ast_context_sli
 # Structural outline of a Python file with original line ranges
 ast-slice path/to/module.py -n
 
-# Expand multiple functions or Class.method targets while keeping the rest collapsed
+# Slice a directory tree recursively with a filename glob filter
+ast-slice src/ -g "*.py" -n
+
+# Expand multiple Python functions, Class.method targets, or non-Python blocks
 ast-slice path/to/module.py -t helper -t Calculator.add
+ast-slice app/Sync.kt -t handleSync -n
 
 # Emit compact JSON metadata + sliced code
 ast-slice path/to/module.py -t helper --json
+ast-slice src/ -g "*.py" --json
 
 # Omit the summary comment header
 ast-slice path/to/module.py --no-header
