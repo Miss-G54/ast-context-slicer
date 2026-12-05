@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .discovery import iter_source_files
-from .fallback import slice_text_fallback
+from .fallback import extract_fallback_symbols, slice_text_fallback
 
 _PYTHON_SUFFIXES = {".py", ".pyi", ".pyw"}
 _MAX_ASSIGN_CHARS = 160
@@ -24,6 +24,17 @@ class SliceResult:
     sliced_lines: int
     savings_percent: float
     content: str
+
+
+@dataclass(frozen=True)
+class SymbolInfo:
+    """Extracted symbol location entry for ``--symbols`` and matching filters."""
+
+    path: str
+    kind: str
+    name: str
+    start_line: int
+    end_line: int
 
 
 _CLASS_KEEP_TYPES: tuple[type[ast.AST], ...] = tuple(
@@ -57,6 +68,22 @@ def _compact_assign(node: ast.Assign, targets: tuple[str, ...] = ()) -> ast.Assi
     if len(ast.unparse(node)) <= _MAX_ASSIGN_CHARS:
         return node
     return ast.Assign(targets=node.targets, value=ast.Constant(value=Ellipsis))
+
+
+def _compact_ann_assign(node: ast.AnnAssign, targets: tuple[str, ...] = ()) -> ast.AnnAssign:
+    """Keep concise typed constants verbatim and collapse oversized annotated tables."""
+    if node.value is None:
+        return node
+    if isinstance(node.target, ast.Name) and node.target.id in targets:
+        return node
+    if len(ast.unparse(node)) <= _MAX_ASSIGN_CHARS:
+        return node
+    return ast.AnnAssign(
+        target=node.target,
+        annotation=node.annotation,
+        value=ast.Constant(value=Ellipsis),
+        simple=node.simple,
+    )
 
 
 class OutlineTransformer(ast.NodeTransformer):
@@ -100,6 +127,10 @@ class OutlineTransformer(ast.NodeTransformer):
         """Collapse oversized module-level data tables unless explicitly targeted."""
         return _compact_assign(node, self.target_symbols)
 
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AST:
+        """Collapse oversized typed module-level data tables unless explicitly targeted."""
+        return _compact_ann_assign(node, self.target_symbols)
+
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.AST:
         """Keep full class when targeted; otherwise outline methods, fields, and nested classes."""
         if self._matches_target(node.name):
@@ -117,6 +148,8 @@ class OutlineTransformer(ast.NodeTransformer):
                     retained.append(self.visit(item))
                 elif isinstance(item, ast.Assign):
                     retained.append(_compact_assign(item, self.target_symbols))
+                elif isinstance(item, ast.AnnAssign):
+                    retained.append(_compact_ann_assign(item, self.target_symbols))
                 elif isinstance(item, _CLASS_KEEP_TYPES):
                     retained.append(item)
         finally:
@@ -234,15 +267,97 @@ def slice_path(
     )
 
 
+def _collect_python_symbols(
+    body: Sequence[ast.stmt],
+    path_str: str,
+    prefix: tuple[str, ...] = (),
+) -> list[SymbolInfo]:
+    out: list[SymbolInfo] = []
+    for node in body:
+        if isinstance(node, _DEF_TYPES):
+            span = _node_span(node)
+            start_line, end_line = span if span else (1, 1)
+            qname = ".".join([*prefix, node.name])
+            kind = (
+                "class"
+                if isinstance(node, ast.ClassDef)
+                else ("async def" if isinstance(node, ast.AsyncFunctionDef) else "def")
+            )
+            out.append(SymbolInfo(path_str, kind, qname, start_line, end_line))
+            if isinstance(node, ast.ClassDef):
+                out.extend(_collect_python_symbols(node.body, path_str, (*prefix, node.name)))
+    return out
+
+
+def extract_symbols(file_path: str) -> list[SymbolInfo]:
+    """Extract classes, functions, and methods with line spans from a source file."""
+    path = Path(file_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"File not found: {file_path}")
+    content = path.read_text(encoding="utf-8", errors="replace")
+    if path.suffix.lower() in _PYTHON_SUFFIXES:
+        try:
+            tree = ast.parse(content)
+        except SyntaxError:
+            return []
+        return _collect_python_symbols(tree.body, str(path))
+    return [
+        SymbolInfo(str(path), kind, name, start, end)
+        for kind, name, start, end in extract_fallback_symbols(content)
+    ]
+
+
+def extract_symbols_from_paths(
+    paths: Sequence[str | Path],
+    glob_pattern: str | None = None,
+) -> list[SymbolInfo]:
+    """Extract symbols recursively across one or more files or directories."""
+    symbols: list[SymbolInfo] = []
+    for src_file in iter_source_files(paths, glob_pattern=glob_pattern):
+        symbols.extend(extract_symbols(str(src_file)))
+    return symbols
+
+
+def _file_matches_any_target(file_path: Path, targets: tuple[str, ...]) -> bool:
+    if not targets:
+        return True
+    syms = extract_symbols(str(file_path))
+    for sym in syms:
+        leaf = sym.name.rsplit(".", 1)[-1]
+        if any(t == sym.name or ("." not in t and t == leaf) for t in targets):
+            return True
+    if file_path.suffix.lower() in _PYTHON_SUFFIXES:
+        try:
+            tree = ast.parse(file_path.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            return False
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id in targets for t in node.targets
+            ):
+                return True
+            if (
+                isinstance(node, ast.AnnAssign)
+                and isinstance(node.target, ast.Name)
+                and node.target.id in targets
+            ):
+                return True
+    return False
+
+
 def slice_paths(
     paths: Sequence[str | Path],
     target: str | Sequence[str] | None = None,
     max_lines: int = 120,
     line_numbers: bool = False,
     glob_pattern: str | None = None,
+    only_matching: bool = False,
 ) -> list[SliceResult]:
     """Slice one or more files or directories recursively and return ``SliceResult`` entries."""
     source_files = iter_source_files(paths, glob_pattern=glob_pattern)
+    norm_targets = _normalize_targets(target)
+    if only_matching and norm_targets:
+        source_files = [f for f in source_files if _file_matches_any_target(f, norm_targets)]
     return [
         slice_path(
             str(src_file),

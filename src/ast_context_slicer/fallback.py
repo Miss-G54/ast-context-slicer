@@ -1,4 +1,4 @@
-"""Non-Python declaration outline and target-block slicer."""
+"""Non-Python declaration outline, symbol extraction, and target-block slicer."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ _OUTLINE_PREFIXES = (
     "async function ",
     "function ",
     "class ",
+    "abstract class ",
+    "open class ",
     "data class ",
     "sealed class ",
     "enum class ",
@@ -19,9 +21,13 @@ _OUTLINE_PREFIXES = (
     "declare ",
     "def ",
     "async def ",
+    "pub(crate) ",
+    "pub(super) ",
     "pub async fn ",
+    "pub unsafe fn ",
     "pub fn ",
     "async fn ",
+    "unsafe fn ",
     "fn ",
     "pub struct ",
     "struct ",
@@ -33,11 +39,19 @@ _OUTLINE_PREFIXES = (
     "suspend fun ",
     "fun ",
     "object ",
+    "companion object",
+    "private ",
+    "protected ",
+    "public ",
+    "internal ",
+    "override ",
 )
 _IMPORT_PREFIXES = ("import ", "from ", "use ", "package ", "#include ")
 _COMMENT_PREFIXES = ("//", "/*", "*/", "* ", "*", "--", "# ")
+_GO_RECEIVER_RE = re.compile(r"\bfunc\s+\([^)]*\)\s+([A-Za-z_][A-Za-z0-9_]*)")
 _DECL_NAME_RE = re.compile(
-    r"(?:class|struct|enum|trait|interface|type|object|impl|func|fn|function|fun|def)\s+([A-Za-z_][A-Za-z0-9_]*)"
+    r"\b(class|struct|enum|trait|interface|type|object|impl|func|fn|function|fun|def)"
+    r"\s+([A-Za-z_][A-Za-z0-9_]*)"
 )
 
 
@@ -63,17 +77,92 @@ def _is_comment_line(stripped: str) -> bool:
     return stripped == "#" or stripped.startswith(_COMMENT_PREFIXES)
 
 
+def _extract_decl_kind_and_name(stripped: str) -> tuple[str, str] | None:
+    go_match = _GO_RECEIVER_RE.search(stripped)
+    if go_match:
+        return "func", go_match.group(1)
+    match = _DECL_NAME_RE.search(stripped)
+    if match:
+        return match.group(1), match.group(2)
+    return None
+
+
 def _matches_decl_target(stripped: str, targets: tuple[str, ...]) -> bool:
     if not targets:
         return False
-    match = _DECL_NAME_RE.search(stripped)
-    if match and match.group(1) in targets:
+    extracted = _extract_decl_kind_and_name(stripped)
+    if extracted and extracted[1] in targets:
         return True
     for sym in targets:
         leaf = sym.rsplit(".", 1)[-1]
         if re.search(rf"(?<![A-Za-z0-9_]){re.escape(leaf)}(?![A-Za-z0-9_])", stripped):
             return True
     return False
+
+
+def _brace_delta(line: str) -> int:
+    """Return net `{` minus `}` count outside quoted strings and `//` comments."""
+    delta = 0
+    quote: str | None = None
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if quote:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and line[i + 1] == "/":
+            break
+        if ch in ('"', "'", "`"):
+            quote = ch
+        elif ch == "{":
+            delta += 1
+        elif ch == "}":
+            delta -= 1
+        i += 1
+    return delta
+
+
+def _has_unquoted_brace(line: str) -> bool:
+    quote: str | None = None
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if quote:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and line[i + 1] == "/":
+            break
+        if ch in ('"', "'", "`"):
+            quote = ch
+        elif ch == "{":
+            return True
+        i += 1
+    return False
+
+
+def extract_fallback_symbols(text: str) -> list[tuple[str, str, int, int]]:
+    """Extract ``(kind, name, start_line, end_line)`` declarations from non-Python text."""
+    found: list[tuple[str, str, int, int]] = []
+    for idx, line in enumerate(text.splitlines(), start=1):
+        stripped = line.strip()
+        if _is_comment_line(stripped) or not stripped.startswith(_OUTLINE_PREFIXES):
+            continue
+        decl = _extract_decl_kind_and_name(stripped)
+        if decl:
+            found.append((decl[0], decl[1], idx, idx))
+    return found
 
 
 def slice_text_fallback(
@@ -90,6 +179,7 @@ def slice_text_fallback(
 
     result: list[tuple[int, str]] = []
     in_outline_block = False
+    pending_target_open = False
     target_depth = 0
     in_target_block = False
 
@@ -97,10 +187,22 @@ def slice_text_fallback(
         stripped = line.strip()
         if in_target_block:
             result.append((idx, line))
-            target_depth += line.count("{") - line.count("}")
+            target_depth += _brace_delta(line)
             if target_depth <= 0:
                 in_target_block = False
                 target_depth = 0
+            continue
+
+        if pending_target_open:
+            result.append((idx, line))
+            if _has_unquoted_brace(line):
+                delta = _brace_delta(line)
+                pending_target_open = False
+                if delta > 0:
+                    in_target_block = True
+                    target_depth = delta
+            elif stripped.endswith(";"):
+                pending_target_open = False
             continue
 
         if _is_comment_line(stripped):
@@ -108,11 +210,14 @@ def slice_text_fallback(
 
         if stripped.startswith(_OUTLINE_PREFIXES):
             result.append((idx, line))
-            if _matches_decl_target(stripped, targets) and "{" in line:
-                delta = line.count("{") - line.count("}")
-                if delta > 0:
-                    in_target_block = True
-                    target_depth = delta
+            if _matches_decl_target(stripped, targets):
+                if _has_unquoted_brace(line):
+                    delta = _brace_delta(line)
+                    if delta > 0:
+                        in_target_block = True
+                        target_depth = delta
+                elif not stripped.endswith(";"):
+                    pending_target_open = True
                 in_outline_block = False
             else:
                 in_outline_block = not stripped.endswith((";", "}"))

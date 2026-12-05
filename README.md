@@ -9,11 +9,12 @@ Zero-dependency Python AST & outline slicer designed to keep LLM coding agents f
 Instead of loading hundreds of lines of boilerplate into context, `ast-context-slicer` collapses function and method bodies to `...` while keeping:
 - signatures and type annotations,
 - module, class, and function docstrings,
-- class-level annotated attributes (`AnnAssign`), constants (`Assign`), and PEP 695 `type` aliases,
-- full source bodies for one or more requested symbols (`-t func`, `-t ClassName`, `-t ClassName.method`),
+- class-level and module-level annotated attributes (`AnnAssign`, automatically compacting oversized literal tables to `...` unless targeted), constants (`Assign`), and PEP 695 `type` aliases,
+- full source bodies for one or more requested symbols (`-t func`, `-t ClassName`, `-t ClassName.method`, plus `--only-matching` across directories),
+- fast symbol index output (`--symbols` in plain text or `--json`),
 - optional AST-accurate line ranges (`-n` / `--line-numbers`) on collapsed & expanded symbols.
 
-Non-Python files (`.rs`, `.kt`, `.go`, `.ts`, `.js`, etc.) fall back to a compact signature/declaration outline (or bounded line truncation).
+Non-Python files (`.rs`, `.kt`, `.go`, `.ts`, `.js`, etc.) extract declarations (including `pub(crate)`, Go receiver methods, Kotlin `private`/`override`/`suspend`) and multi-line target blocks with string/comment-aware brace tracking.
 
 ## Installation
 
@@ -36,7 +37,12 @@ ast-slice src/ -g "*.py" -n
 
 # Expand multiple Python functions, Class.method targets, or non-Python blocks
 ast-slice path/to/module.py -t helper -t Calculator.add
+ast-slice src/ -t Engine.run --only-matching -n
 ast-slice app/Sync.kt -t handleSync -n
+
+# List all symbols and line ranges (plain text or JSON)
+ast-slice src/ --symbols
+ast-slice src/ --symbols --json
 
 # Emit compact JSON metadata + sliced code
 ast-slice path/to/module.py -t helper --json
