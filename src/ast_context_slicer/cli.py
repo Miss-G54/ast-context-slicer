@@ -26,8 +26,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "-t",
         "--target",
+        action="append",
         default=None,
-        help="Symbol name (e.g. func, ClassName, or ClassName.method) to keep in full",
+        help="Symbol name (func, ClassName, or ClassName.method) to keep in full; repeatable",
     )
     parser.add_argument(
         "-m",
@@ -35,6 +36,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=120,
         help="Maximum lines kept in non-Python fallback mode (default: 120)",
+    )
+    parser.add_argument(
+        "-n",
+        "--line-numbers",
+        action="store_true",
+        help="Annotate Python defs/classes with # Lstart-Lend and fallback lines with Lnum:",
     )
     parser.add_argument(
         "--no-header",
@@ -54,7 +61,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        result = slice_path(args.path, target=args.target, max_lines=args.max_lines)
+        result = slice_path(
+            args.path,
+            target=args.target,
+            max_lines=args.max_lines,
+            line_numbers=args.line_numbers,
+        )
     except (FileNotFoundError, OSError) as err:
         print(f"Error: {err}", file=sys.stderr)
         return 1

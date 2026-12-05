@@ -9,10 +9,11 @@ Zero-dependency Python AST & outline slicer designed to keep LLM coding agents f
 Instead of loading hundreds of lines of boilerplate into context, `ast-context-slicer` collapses function and method bodies to `...` while keeping:
 - signatures and type annotations,
 - module, class, and function docstrings,
-- class-level annotated attributes (`AnnAssign`),
-- full source bodies for any requested symbol (`func`, `ClassName`, or `ClassName.method`).
+- class-level annotated attributes (`AnnAssign`), constants (`Assign`), and PEP 695 `type` aliases,
+- full source bodies for one or more requested symbols (`-t func`, `-t ClassName`, `-t ClassName.method`),
+- optional AST-accurate line ranges (`-n` / `--line-numbers`) on collapsed & expanded symbols.
 
-Non-Python files fall back to a compact signature/declaration outline (or bounded line truncation).
+Non-Python files (`.rs`, `.kt`, `.go`, `.ts`, `.js`, etc.) fall back to a compact signature/declaration outline (or bounded line truncation).
 
 ## Installation
 
@@ -27,11 +28,11 @@ Or run directly without installation (`PYTHONPATH=src python3 -m ast_context_sli
 ## CLI Usage
 
 ```bash
-# Structural outline of a Python file
-ast-slice path/to/module.py
+# Structural outline of a Python file with original line ranges
+ast-slice path/to/module.py -n
 
-# Expand a single function or Class.method while keeping the rest collapsed
-ast-slice path/to/module.py -t Calculator.add
+# Expand multiple functions or Class.method targets while keeping the rest collapsed
+ast-slice path/to/module.py -t helper -t Calculator.add
 
 # Emit compact JSON metadata + sliced code
 ast-slice path/to/module.py -t helper --json
@@ -45,8 +46,8 @@ ast-slice path/to/module.py --no-header
 ```python
 from ast_context_slicer import slice_file, slice_python_code
 
-outline = slice_python_code(source_code)
-focused = slice_python_code(source_code, target="Calculator.add")
+outline = slice_python_code(source_code, line_numbers=True)
+focused = slice_python_code(source_code, target=["helper", "Calculator.add"])
 report_text = slice_file("path/to/module.py", target="helper", include_header=True)
 ```
 

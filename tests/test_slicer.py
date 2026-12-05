@@ -192,3 +192,114 @@ def test_class_level_type_alias_preserved_on_py312_plus():
     out = slice_python_code(src)
     assert "type ItemId = int" in out
     assert "return 1" not in out
+
+
+def test_class_constants_and_enum_members_are_preserved():
+    src = '''class Color:
+    __slots__ = ("value",)
+    RED = "red"
+    GREEN = "green"
+
+    def hex_code(self) -> str:
+        secret = "#ff0000"
+        return secret
+'''
+    out = slice_python_code(src)
+    assert "__slots__ = ('value',)" in out
+    assert "RED = 'red'" in out
+    assert "GREEN = 'green'" in out
+    assert "def hex_code(self) -> str:" in out
+    assert "secret = '#ff0000'" not in out
+
+
+def test_multiple_targets_and_deep_nested_method():
+    sliced = slice_python_code(SAMPLE_PY, target=["helper", "Calculator.add"])
+    assert "y = x * 2" in sliced
+    assert "total = a + b" in sliced
+    assert "total = a * b" not in sliced
+    assert "step = url.strip()" not in sliced
+
+    nested = """class Outer:
+    class Inner:
+        def run(self) -> int:
+            return 99
+
+        def skip(self) -> int:
+            return 0
+"""
+    nested_out = slice_python_code(nested, target="Outer.Inner.run")
+    assert "return 99" in nested_out
+    assert "return 0" not in nested_out
+
+
+def test_line_numbers_option_for_python_and_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    import ast as py_ast
+
+    out = slice_python_code(SAMPLE_PY, line_numbers=True)
+    py_ast.parse(out)
+    assert "def helper(x: int) -> int:  # L6-L10" in out
+    assert "class Calculator:  # L19-L31" in out
+    assert "def add(self, a: int, b: int) -> int:  # L24-L27" in out
+
+    f = tmp_path / "mod.py"
+    f.write_text(SAMPLE_PY, encoding="utf-8")
+    rc = main([str(f), "-n", "-t", "helper", "-t", "Calculator.multiply"])
+    assert rc == 0
+    cli_out = capsys.readouterr().out
+    assert "# L6-L10" in cli_out
+    assert "y = x * 2" in cli_out
+    assert "total = a * b" in cli_out
+    assert "total = a + b" not in cli_out
+
+
+def test_format_header_negative_savings_has_no_double_minus():
+    from ast_context_slicer.slicer import SliceResult, format_slice_header
+
+    expanded = SliceResult(
+        path="/tmp/tiny.py",
+        original_lines=5,
+        sliced_lines=6,
+        savings_percent=-20.0,
+        content="pass",
+    )
+    hdr = format_slice_header(expanded)
+    assert "--" not in hdr
+    assert "(+20.0%)" in hdr
+
+
+def test_text_fallback_multilang_and_pyi_extension(tmp_path: Path):
+    rust_src = "\n".join(
+        [
+            "use std::collections::HashMap;",
+            "pub struct Vault {",
+            "    count: usize,",
+            "}",
+            "pub async fn verify_sig(raw: &str) -> bool {",
+            "    true",
+            "}",
+            "func goHelper(x int) int {",
+            "    return x",
+            "}",
+            "suspend fun kotlinSync(id: String) {",
+            "    println(id)",
+            "}",
+            "async function tsLoad() {",
+            "    return 1;",
+            "}",
+        ]
+        + [f"// filler {i}" for i in range(40)]
+    )
+    out = slice_text_fallback(rust_src, max_lines=15, line_numbers=True)
+    assert "L1: use std::collections::HashMap;" in out
+    assert "L2: pub struct Vault {" in out
+    assert "L5: pub async fn verify_sig(raw: &str) -> bool {" in out
+    assert "L8: func goHelper(x int) int {" in out
+    assert "L11: suspend fun kotlinSync(id: String) {" in out
+    assert "L14: async function tsLoad() {" in out
+    assert "println(id)" not in out
+
+    pyi = tmp_path / "stubs.pyi"
+    pyi.write_text("def stub_fn(x: int) -> str:\n    ...\n", encoding="utf-8")
+    pyi_res = slice_file(str(pyi))
+    assert "def stub_fn(x: int) -> str:" in pyi_res
+

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ast-context-slicer"
-version = "0.1.2"
+version = "0.2.0"
 description = "Zero-dependency Python AST and text outline slicer for token-efficient coding agents."
 readme = "README.md"
 license = {text = "MIT"}
