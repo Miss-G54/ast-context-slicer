@@ -152,16 +152,42 @@ def _has_unquoted_brace(line: str) -> bool:
     return False
 
 
+def _find_block_end_line(lines: Sequence[str], start_idx: int) -> int:
+    """Return 1-based closing-brace line for a declaration starting at 0-based ``start_idx``."""
+    depth = 0
+    seen_open = False
+    for idx in range(start_idx, len(lines)):
+        line = lines[idx]
+        stripped = line.strip()
+        if idx > start_idx and not seen_open:
+            if _is_comment_line(stripped):
+                continue
+            if stripped.startswith(_OUTLINE_PREFIXES):
+                return start_idx + 1
+        if _has_unquoted_brace(line):
+            seen_open = True
+        elif not seen_open and stripped.endswith(";"):
+            return idx + 1
+        delta = _brace_delta(line)
+        if seen_open:
+            depth += delta
+            if depth <= 0:
+                return idx + 1
+    return start_idx + 1
+
+
 def extract_fallback_symbols(text: str) -> list[tuple[str, str, int, int]]:
     """Extract ``(kind, name, start_line, end_line)`` declarations from non-Python text."""
+    lines = text.splitlines()
     found: list[tuple[str, str, int, int]] = []
-    for idx, line in enumerate(text.splitlines(), start=1):
+    for idx, line in enumerate(lines):
         stripped = line.strip()
         if _is_comment_line(stripped) or not stripped.startswith(_OUTLINE_PREFIXES):
             continue
         decl = _extract_decl_kind_and_name(stripped)
         if decl:
-            found.append((decl[0], decl[1], idx, idx))
+            end_line = _find_block_end_line(lines, idx)
+            found.append((decl[0], decl[1], idx + 1, end_line))
     return found
 
 

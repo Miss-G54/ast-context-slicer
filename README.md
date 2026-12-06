@@ -11,7 +11,7 @@ Instead of loading hundreds of lines of boilerplate into context, `ast-context-s
 - module, class, and function docstrings,
 - class-level and module-level annotated attributes (`AnnAssign`, automatically compacting oversized literal tables to `...` unless targeted), constants (`Assign`), and PEP 695 `type` aliases,
 - full source bodies for one or more requested symbols (`-t func`, `-t ClassName`, `-t ClassName.method`, plus `--only-matching` across directories),
-- **diff-aware context slicing** (`--git-diff [REF]` / `--diff-stdin`) — parses unified diff hunks and expands *only* the innermost modified functions/methods while keeping sibling methods collapsed to `...`,
+- **diff-aware context slicing** (`--git-diff [REF]` / `--diff-stdin`) — parses unified diff hunks (supporting repo roots, subdirectories `ast-slice src/ --git-diff`, single files `ast-slice src/app.py --git-diff`, and quoted paths) and expands *only* the innermost modified functions/methods (Python AST + brace-tracked non-Python `.rs`/`.kt`/`.go`/`.ts`) while keeping sibling methods collapsed to `...`,
 - **deterministic token-budget packing** (`--max-tokens N`, `chars/4` estimator) — packs priority slices to fit a strict token budget with graceful line-boundary truncation and an explicit manifest of omitted files,
 - fast symbol index output (`--symbols` in plain text or `--json`),
 - optional AST-accurate line ranges (`-n` / `--line-numbers`) on collapsed & expanded symbols.

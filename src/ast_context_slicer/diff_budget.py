@@ -33,6 +33,18 @@ def estimate_tokens(text: str) -> int:
     return (len(text) + 3) // 4
 
 
+def _unquote_diff_path(raw: str) -> str:
+    if raw.startswith('"') and raw.endswith('"') and len(raw) >= 2:
+        inner = raw[1:-1]
+        return (
+            inner.replace('\\"', '"')
+            .replace("\\\\", "\\")
+            .replace("\\t", "\t")
+            .replace("\\n", "\n")
+        )
+    return raw
+
+
 def parse_unified_diff(diff_text: str) -> dict[str, list[tuple[int, int]]]:
     """Parse unified diff output into `{relative_path: [(start_line, end_line), ...]}` (1-based)."""
     changed: dict[str, list[tuple[int, int]]] = {}
@@ -40,9 +52,7 @@ def parse_unified_diff(diff_text: str) -> dict[str, list[tuple[int, int]]]:
 
     for line in diff_text.splitlines():
         if line.startswith("+++ "):
-            raw = line[4:].split("\t", 1)[0].strip()
-            if raw.startswith('"') and raw.endswith('"'):
-                raw = raw[1:-1]
+            raw = _unquote_diff_path(line[4:].split("\t", 1)[0].strip())
             if raw == "/dev/null":
                 cur_file = None
                 continue
@@ -107,10 +117,11 @@ def symbols_for_line_ranges(
 
 
 def run_git_diff(root: str | Path = ".", ref: str | None = None) -> str:
-    """Invoke `git diff -U0` without shell expansion and return raw unified diff text."""
-    base = Path(root)
-    cwd = base if base.is_dir() else base.parent
-    cmd = ["git", "-C", str(cwd), "diff", "-U0", "--no-color"]
+    """Invoke `git diff -U0 --relative` without shell expansion and return raw unified diff."""
+    base = Path(root).resolve()
+    is_file = base.is_file()
+    cwd = base.parent if is_file else base
+    cmd = ["git", "-C", str(cwd), "diff", "-U0", "--no-color", "--relative"]
     if ref:
         cmd.append(ref)
     else:
@@ -122,10 +133,33 @@ def run_git_diff(root: str | Path = ".", ref: str | None = None) -> str:
         )
         if has_head.returncode == 0:
             cmd.append("HEAD")
+    if is_file:
+        cmd.extend(["--", base.name])
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         raise OSError(f"git diff failed: {proc.stderr.strip() or f'exit {proc.returncode}'}")
     return proc.stdout
+
+
+def _resolve_diff_candidate(rel: str, root_path: Path, is_file_root: bool) -> Path | None:
+    scope_dir = root_path.parent if is_file_root else root_path
+    direct = (scope_dir / rel).resolve()
+    if (
+        (direct == root_path if is_file_root else (scope_dir in direct.parents or direct == scope_dir))
+        and direct.is_file()
+    ):
+        return direct
+    for ancestor in (scope_dir, *scope_dir.parents):
+        if (ancestor / ".git").exists():
+            via_repo = (ancestor / rel).resolve()
+            if (
+                via_repo == root_path
+                if is_file_root
+                else (scope_dir in via_repo.parents or via_repo == scope_dir)
+            ) and via_repo.is_file():
+                return via_repo
+            break
+    return None
 
 
 def slice_from_diff(
@@ -139,6 +173,7 @@ def slice_from_diff(
 ) -> list[SliceResult]:
     """Slice files present in a unified diff, expanding ONLY symbols touched by changed hunks."""
     root_path = Path(root).resolve()
+    is_file_root = root_path.is_file()
     file_hunks = parse_unified_diff(diff_text)
     extras = [t.strip() for t in (extra_targets or ()) if t.strip()]
     results: list[SliceResult] = []
@@ -146,10 +181,8 @@ def slice_from_diff(
     for rel in sorted(file_hunks.keys()):
         if glob_pattern and not fnmatch.fnmatch(Path(rel).name, glob_pattern):
             continue
-        candidate = (root_path / rel).resolve()
-        if root_path not in candidate.parents and candidate != root_path:
-            continue
-        if not candidate.is_file():
+        candidate = _resolve_diff_candidate(rel, root_path, is_file_root)
+        if candidate is None:
             continue
         touched = symbols_for_line_ranges(candidate, file_hunks[rel])
         merged_targets: list[str] = []
