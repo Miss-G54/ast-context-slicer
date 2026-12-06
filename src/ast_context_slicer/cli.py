@@ -9,6 +9,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from . import __version__
+from .diff_budget import pack_results_to_budget, run_git_diff, slice_from_diff
 from .slicer import extract_symbols_from_paths, format_slice_header, slice_paths
 
 
@@ -25,9 +26,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "paths",
-        nargs="+",
+        nargs="*",
         metavar="PATH",
-        help="One or more source files or directories to slice",
+        help="One or more source files or directories to slice (optional with --git-diff/--diff-stdin)",
     )
     parser.add_argument(
         "-g",
@@ -75,6 +76,25 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="When --target is set, omit files that do not define any target symbol",
     )
+    parser.add_argument(
+        "--git-diff",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="REF",
+        help="Auto-expand only symbols touched by `git diff` (against HEAD or optional REF)",
+    )
+    parser.add_argument(
+        "--diff-stdin",
+        action="store_true",
+        help="Read unified diff from stdin and auto-expand only touched symbols",
+    )
+    parser.add_argument(
+        "--max-tokens",
+        type=int,
+        default=None,
+        help="Deterministic token budget cap (chars/4 estimator); truncates/omits gracefully",
+    )
     return parser
 
 
@@ -82,9 +102,16 @@ def main(argv: list[str] | None = None) -> int:
     """Run the ``ast-slice`` CLI and return a process exit code."""
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.max_tokens is not None and args.max_tokens <= 0:
+        print("Error: --max-tokens must be a positive integer.", file=sys.stderr)
+        return 1
+    diff_mode = args.git_diff is not None or args.diff_stdin
+    if not args.paths and not diff_mode:
+        parser.error("the following arguments are required: PATH (unless --git-diff or --diff-stdin is set)")
+
     if args.symbols:
         try:
-            symbols = extract_symbols_from_paths(args.paths, glob_pattern=args.glob)
+            symbols = extract_symbols_from_paths(args.paths or ["."], glob_pattern=args.glob)
         except (FileNotFoundError, OSError) as err:
             print(f"Error: {err}", file=sys.stderr)
             return 1
@@ -101,15 +128,31 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
-        results = slice_paths(
-            args.paths,
-            target=args.target,
-            max_lines=args.max_lines,
-            line_numbers=args.line_numbers,
-            glob_pattern=args.glob,
-            only_matching=args.only_matching,
-        )
-    except (FileNotFoundError, OSError) as err:
+        if diff_mode:
+            root = args.paths[0] if args.paths else "."
+            diff_text = (
+                sys.stdin.read()
+                if args.diff_stdin
+                else run_git_diff(root=root, ref=args.git_diff or None)
+            )
+            results = slice_from_diff(
+                diff_text,
+                root=root,
+                extra_targets=args.target,
+                max_lines=args.max_lines,
+                line_numbers=args.line_numbers,
+                glob_pattern=args.glob,
+            )
+        else:
+            results = slice_paths(
+                args.paths,
+                target=args.target,
+                max_lines=args.max_lines,
+                line_numbers=args.line_numbers,
+                glob_pattern=args.glob,
+                only_matching=args.only_matching,
+            )
+    except (FileNotFoundError, OSError, ValueError) as err:
         print(f"Error: {err}", file=sys.stderr)
         return 1
 
@@ -117,7 +160,37 @@ def main(argv: list[str] | None = None) -> int:
         print("Error: No matching source files found.", file=sys.stderr)
         return 1
 
-    single_file_input = len(args.paths) == 1 and Path(args.paths[0]).is_file() and len(results) == 1
+    if args.max_tokens is not None:
+        pack = pack_results_to_budget(
+            results,
+            args.max_tokens,
+            include_header=not args.no_header,
+        )
+        if args.json:
+            payload = {
+                "max_tokens": pack.max_tokens,
+                "estimated_tokens": pack.estimated_tokens,
+                "included": [asdict(r) for r in pack.included],
+                "truncated": list(pack.truncated),
+                "omitted": list(pack.omitted),
+            }
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+            return 0
+        rendered = [
+            res.content if args.no_header else format_slice_header(res) + res.content
+            for res in pack.included
+        ]
+        footer = f"# [Budget: {pack.estimated_tokens}/{pack.max_tokens} est. tokens"
+        if pack.omitted:
+            footer += f" | omitted ({len(pack.omitted)}): {', '.join(Path(p).name for p in pack.omitted)}"
+        footer += "]"
+        rendered.append(footer)
+        print("\n\n".join(rendered))
+        return 0
+
+    single_file_input = (
+        not diff_mode and len(args.paths) == 1 and Path(args.paths[0]).is_file() and len(results) == 1
+    )
     if args.json:
         payload = asdict(results[0]) if single_file_input else [asdict(r) for r in results]
         print(json.dumps(payload, ensure_ascii=False, indent=2))

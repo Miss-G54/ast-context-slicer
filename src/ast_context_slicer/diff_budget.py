@@ -1,0 +1,242 @@
+"""Diff-aware symbol expansion and deterministic token-budget packing (stdlib-only)."""
+
+from __future__ import annotations
+
+import fnmatch
+import re
+import subprocess
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from .slicer import SliceResult, extract_symbols, format_slice_header, slice_path
+
+_HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+_MIN_TRUNCATE_TOKENS = 24
+
+
+@dataclass(frozen=True)
+class BudgetPack:
+    """Result of packing sliced files into a deterministic token budget."""
+
+    included: tuple[SliceResult, ...]
+    omitted: tuple[str, ...]
+    truncated: tuple[str, ...]
+    estimated_tokens: int
+    max_tokens: int
+
+
+def estimate_tokens(text: str) -> int:
+    """Deterministic zero-dependency token estimate (`ceil(len(text) / 4)`)."""
+    if not text:
+        return 0
+    return (len(text) + 3) // 4
+
+
+def parse_unified_diff(diff_text: str) -> dict[str, list[tuple[int, int]]]:
+    """Parse unified diff output into `{relative_path: [(start_line, end_line), ...]}` (1-based)."""
+    changed: dict[str, list[tuple[int, int]]] = {}
+    cur_file: str | None = None
+
+    for line in diff_text.splitlines():
+        if line.startswith("+++ "):
+            raw = line[4:].split("\t", 1)[0].strip()
+            if raw.startswith('"') and raw.endswith('"'):
+                raw = raw[1:-1]
+            if raw == "/dev/null":
+                cur_file = None
+                continue
+            raw = raw.removeprefix("b/")
+            cur_file = raw
+            continue
+        if cur_file is None:
+            continue
+        m = _HUNK_RE.match(line)
+        if not m:
+            continue
+        start = int(m.group(1))
+        count = int(m.group(2)) if m.group(2) is not None else 1
+        if count == 0:
+            anchor = max(1, start)
+            span = (anchor, anchor)
+        else:
+            span = (start, start + count - 1)
+        changed.setdefault(cur_file, []).append(span)
+
+    return changed
+
+
+def _ranges_overlap(a_start: int, a_end: int, b_start: int, b_end: int) -> bool:
+    return a_start <= b_end and b_start <= a_end
+
+
+def symbols_for_line_ranges(
+    file_path: str | Path,
+    ranges: Sequence[tuple[int, int]],
+) -> list[str]:
+    """Return the most specific enclosing symbol names overlapping the given 1-based line ranges."""
+    if not ranges:
+        return []
+    syms = extract_symbols(str(file_path))
+    if not syms:
+        return []
+
+    chosen: list[str] = []
+    seen: set[str] = set()
+    for r_start, r_end in ranges:
+        overlapping = [s for s in syms if _ranges_overlap(s.start_line, s.end_line, r_start, r_end)]
+        if not overlapping:
+            continue
+        # Drop enclosing classes when at least one inner method/function also overlaps this hunk.
+        inner_only = [
+            s
+            for s in overlapping
+            if not any(
+                other is not s
+                and other.start_line >= s.start_line
+                and other.end_line <= s.end_line
+                and (other.end_line - other.start_line) < (s.end_line - s.start_line)
+                for other in overlapping
+            )
+        ]
+        for sym in inner_only or overlapping:
+            if sym.name not in seen:
+                seen.add(sym.name)
+                chosen.append(sym.name)
+    return chosen
+
+
+def run_git_diff(root: str | Path = ".", ref: str | None = None) -> str:
+    """Invoke `git diff -U0` without shell expansion and return raw unified diff text."""
+    base = Path(root)
+    cwd = base if base.is_dir() else base.parent
+    cmd = ["git", "-C", str(cwd), "diff", "-U0", "--no-color"]
+    if ref:
+        cmd.append(ref)
+    else:
+        has_head = subprocess.run(
+            ["git", "-C", str(cwd), "rev-parse", "--verify", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if has_head.returncode == 0:
+            cmd.append("HEAD")
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        raise OSError(f"git diff failed: {proc.stderr.strip() or f'exit {proc.returncode}'}")
+    return proc.stdout
+
+
+def slice_from_diff(
+    diff_text: str,
+    *,
+    root: str | Path = ".",
+    extra_targets: Sequence[str] | None = None,
+    max_lines: int = 120,
+    line_numbers: bool = False,
+    glob_pattern: str | None = None,
+) -> list[SliceResult]:
+    """Slice files present in a unified diff, expanding ONLY symbols touched by changed hunks."""
+    root_path = Path(root).resolve()
+    file_hunks = parse_unified_diff(diff_text)
+    extras = [t.strip() for t in (extra_targets or ()) if t.strip()]
+    results: list[SliceResult] = []
+
+    for rel in sorted(file_hunks.keys()):
+        if glob_pattern and not fnmatch.fnmatch(Path(rel).name, glob_pattern):
+            continue
+        candidate = (root_path / rel).resolve()
+        if root_path not in candidate.parents and candidate != root_path:
+            continue
+        if not candidate.is_file():
+            continue
+        touched = symbols_for_line_ranges(candidate, file_hunks[rel])
+        merged_targets: list[str] = []
+        for t in [*touched, *extras]:
+            if t not in merged_targets:
+                merged_targets.append(t)
+        results.append(
+            slice_path(
+                str(candidate),
+                target=merged_targets or None,
+                max_lines=max_lines,
+                line_numbers=line_numbers,
+            )
+        )
+    return results
+
+
+def pack_results_to_budget(
+    results: Sequence[SliceResult],
+    max_tokens: int,
+    *,
+    priority_paths: set[str] | None = None,
+    include_header: bool = True,
+) -> BudgetPack:
+    """Pack ``SliceResult`` objects into ``max_tokens`` deterministically, preserving priority files."""
+    if max_tokens <= 0:
+        raise ValueError("max_tokens must be a positive integer.")
+
+    prio = priority_paths or set()
+    ordered = sorted(
+        enumerate(results),
+        key=lambda item: (0 if item[1].path in prio else 1, item[0]),
+    )
+
+    included: list[SliceResult] = []
+    omitted: list[str] = []
+    truncated: list[str] = []
+    used = 0
+
+    for _, res in ordered:
+        hdr = format_slice_header(res) if include_header else ""
+        full_text = hdr + res.content
+        cost = estimate_tokens(full_text)
+        if used + cost <= max_tokens:
+            included.append(res)
+            used += cost
+            continue
+
+        remaining = max_tokens - used
+        hdr_cost = estimate_tokens(hdr)
+        body_budget_tokens = remaining - hdr_cost
+        if body_budget_tokens >= _MIN_TRUNCATE_TOKENS:
+            lines = res.content.splitlines()
+            marker_reserve = 18  # tokens for truncation comment line
+            char_limit = max(0, (body_budget_tokens - marker_reserve) * 4)
+            kept: list[str] = []
+            acc = 0
+            for ln in lines:
+                add_len = len(ln) + (1 if kept else 0)
+                if acc + add_len > char_limit:
+                    break
+                kept.append(ln)
+                acc += add_len
+            if kept:
+                note = f"# ... [truncated to fit token budget: {len(kept)}/{len(lines)} lines]"
+                new_content = "\n".join([*kept, note])
+                new_cost = estimate_tokens(hdr + new_content)
+                if used + new_cost <= max_tokens:
+                    included.append(
+                        SliceResult(
+                            path=res.path,
+                            original_lines=res.original_lines,
+                            sliced_lines=len(kept),
+                            savings_percent=res.savings_percent,
+                            content=new_content,
+                        )
+                    )
+                    truncated.append(res.path)
+                    used += new_cost
+                    continue
+
+        omitted.append(res.path)
+
+    return BudgetPack(
+        included=tuple(included),
+        omitted=tuple(omitted),
+        truncated=tuple(truncated),
+        estimated_tokens=used,
+        max_tokens=max_tokens,
+    )

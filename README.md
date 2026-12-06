@@ -11,6 +11,8 @@ Instead of loading hundreds of lines of boilerplate into context, `ast-context-s
 - module, class, and function docstrings,
 - class-level and module-level annotated attributes (`AnnAssign`, automatically compacting oversized literal tables to `...` unless targeted), constants (`Assign`), and PEP 695 `type` aliases,
 - full source bodies for one or more requested symbols (`-t func`, `-t ClassName`, `-t ClassName.method`, plus `--only-matching` across directories),
+- **diff-aware context slicing** (`--git-diff [REF]` / `--diff-stdin`) — parses unified diff hunks and expands *only* the innermost modified functions/methods while keeping sibling methods collapsed to `...`,
+- **deterministic token-budget packing** (`--max-tokens N`, `chars/4` estimator) — packs priority slices to fit a strict token budget with graceful line-boundary truncation and an explicit manifest of omitted files,
 - fast symbol index output (`--symbols` in plain text or `--json`),
 - optional AST-accurate line ranges (`-n` / `--line-numbers`) on collapsed & expanded symbols.
 
@@ -43,6 +45,14 @@ ast-slice app/Sync.kt -t handleSync -n
 # List all symbols and line ranges (plain text or JSON)
 ast-slice src/ --symbols
 ast-slice src/ --symbols --json
+
+# Diff-aware review: expand ONLY symbols modified relative to HEAD (or a branch/ref)
+ast-slice --git-diff -n
+ast-slice . --git-diff main...HEAD --max-tokens 4000
+git diff -U0 | ast-slice . --diff-stdin --json
+
+# Fit directory outline into a strict token budget (plain footer or JSON manifest)
+ast-slice src/ --max-tokens 2500 --json
 
 # Emit compact JSON metadata + sliced code
 ast-slice path/to/module.py -t helper --json
