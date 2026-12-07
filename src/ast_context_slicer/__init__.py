@@ -1,5 +1,6 @@
 """AST Context Slicer package."""
 
+from .deps import resolve_python_deps, resolve_python_target_deps
 from .diff_budget import (
     BudgetPack,
     estimate_tokens,
@@ -23,7 +24,7 @@ from .slicer import (
     slice_python_code,
 )
 
-__version__ = "0.5.1"
+__version__ = "0.6.0"
 __all__ = [
     "BudgetPack",
     "OutlineTransformer",
@@ -36,6 +37,8 @@ __all__ = [
     "iter_source_files",
     "pack_results_to_budget",
     "parse_unified_diff",
+    "resolve_python_deps",
+    "resolve_python_target_deps",
     "run_git_diff",
     "slice_file",
     "slice_from_diff",

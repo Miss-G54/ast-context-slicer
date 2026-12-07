@@ -11,12 +11,14 @@ Instead of loading hundreds of lines of boilerplate into context, `ast-context-s
 - module, class, and function docstrings,
 - class-level and module-level annotated attributes (`AnnAssign`, automatically compacting oversized literal tables to `...` unless targeted), constants (`Assign`), and PEP 695 `type` aliases,
 - full source bodies for one or more requested symbols (`-t func`, `-t ClassName`, `-t ClassName.method`, plus `--only-matching` across directories),
-- **diff-aware context slicing** (`--git-diff [REF]` / `--diff-stdin`) — parses unified diff hunks (supporting repo roots, subdirectories `ast-slice src/ --git-diff`, single files `ast-slice src/app.py --git-diff`, and quoted paths) and expands *only* the innermost modified functions/methods (Python AST + brace-tracked non-Python `.rs`/`.kt`/`.go`/`.ts`) while keeping sibling methods collapsed to `...`,
+- **same-file dependency expansion** (`--with-deps`, `--deps-depth N`) — walks Python AST references from targeted or diff-touched symbols to automatically expand local helper functions, `self.`/`cls.` methods, classes, and oversized constant tables (cycle-safe, respects shadowed local parameters),
+- **diff-aware context slicing** (`--git-diff [REF]` / `--diff-stdin`) — parses unified diff hunks (supporting repo roots, subdirectories `ast-slice src/ --git-diff`, single files `ast-slice src/app.py --git-diff`, and quoted paths) and expands *only* the innermost modified functions/methods (Python AST + brace-tracked non-Python `.rs`/`.kt`/`.go`/`.ts`/`.c`/`.cpp`/`.sh`) while keeping sibling methods collapsed to `...`,
 - **deterministic token-budget packing** (`--max-tokens N`, `chars/4` estimator) — packs priority slices to fit a strict token budget with graceful line-boundary truncation and an explicit manifest of omitted files,
+- **agent-ready JSON manifest** (`--manifest`) — emits totals, per-file `estimated_tokens`, `byte_length`, symbol line spans, and sliced content in one envelope (compatible with `--max-tokens`),
 - fast symbol index output (`--symbols` in plain text or `--json`),
 - optional AST-accurate line ranges (`-n` / `--line-numbers`) on collapsed & expanded symbols.
 
-Non-Python files (`.rs`, `.kt`, `.go`, `.ts`, `.js`, etc.) extract declarations (including `pub(crate)`, Go receiver methods, Kotlin `private`/`override`/`suspend`) and multi-line target blocks with string/comment-aware brace tracking.
+Non-Python files (`.rs`, `.kt`, `.go`, `.ts`, `.js`, `.c`, `.h`, `.cpp`, `.hpp`, `.sh`, etc.) extract declarations (including `pub(crate)`, Go receiver methods, Kotlin `private`/`override`/`suspend`, C/C++ functions & namespaces incl. `Class::method` and Allman braces, POSIX/Bash shell functions) and multi-line target blocks with string and `//` / `/* ... */` comment-aware brace tracking.
 
 ## Installation
 

@@ -5,12 +5,57 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
 
 from . import __version__
-from .diff_budget import pack_results_to_budget, run_git_diff, slice_from_diff
-from .slicer import extract_symbols_from_paths, format_slice_header, slice_paths
+from .diff_budget import estimate_tokens, pack_results_to_budget, run_git_diff, slice_from_diff
+from .slicer import (
+    SliceResult,
+    extract_symbols,
+    extract_symbols_from_paths,
+    format_slice_header,
+    slice_paths,
+)
+
+
+def _build_manifest_payload(results: Sequence[SliceResult]) -> dict[str, object]:
+    files_payload: list[dict[str, object]] = []
+    tot_orig = tot_sliced = tot_tokens = 0
+    for res in results:
+        toks = estimate_tokens(res.content)
+        tot_orig += res.original_lines
+        tot_sliced += res.sliced_lines
+        tot_tokens += toks
+        try:
+            syms = [
+                {
+                    "kind": s.kind,
+                    "name": s.name,
+                    "start_line": s.start_line,
+                    "end_line": s.end_line,
+                }
+                for s in extract_symbols(res.path)
+            ]
+        except OSError:
+            syms = []
+        files_payload.append(
+            {
+                **asdict(res),
+                "estimated_tokens": toks,
+                "byte_length": len(res.content.encode("utf-8")),
+                "symbols": syms,
+            }
+        )
+    return {
+        "version": __version__,
+        "total_files": len(files_payload),
+        "total_original_lines": tot_orig,
+        "total_sliced_lines": tot_sliced,
+        "total_estimated_tokens": tot_tokens,
+        "files": files_payload,
+    }
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -28,7 +73,7 @@ def build_parser() -> argparse.ArgumentParser:
         "paths",
         nargs="*",
         metavar="PATH",
-        help="One or more source files or directories to slice (optional with --git-diff/--diff-stdin)",
+        help="One or more source files or directories (optional with --git-diff/--diff-stdin)",
     )
     parser.add_argument(
         "-g",
@@ -42,6 +87,18 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=None,
         help="Symbol name (func, ClassName, or ClassName.method) to keep in full; repeatable",
+    )
+    parser.add_argument(
+        "--with-deps",
+        action="store_true",
+        help="Auto-expand same-file Python helpers/methods/tables referenced by target symbols",
+    )
+    parser.add_argument(
+        "--deps-depth",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Transitive hop limit for --with-deps (default: 1; implies --with-deps)",
     )
     parser.add_argument(
         "-m",
@@ -65,6 +122,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--json",
         action="store_true",
         help="Emit structured JSON output instead of plain text",
+    )
+    parser.add_argument(
+        "--manifest",
+        action="store_true",
+        help="Emit an agent-ready JSON manifest with token estimates, byte sizes, and symbol spans",
     )
     parser.add_argument(
         "--symbols",
@@ -105,9 +167,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.max_tokens is not None and args.max_tokens <= 0:
         print("Error: --max-tokens must be a positive integer.", file=sys.stderr)
         return 1
+    if args.deps_depth is not None and args.deps_depth <= 0:
+        print("Error: --deps-depth must be a positive integer.", file=sys.stderr)
+        return 1
+    use_deps = bool(args.with_deps or args.deps_depth is not None)
+    deps_depth = args.deps_depth if args.deps_depth is not None else 1
+
     diff_mode = args.git_diff is not None or args.diff_stdin
     if not args.paths and not diff_mode:
-        parser.error("the following arguments are required: PATH (unless --git-diff or --diff-stdin is set)")
+        parser.error("the following arguments are required: PATH (unless --git-diff/--diff-stdin)")
 
     if args.symbols:
         try:
@@ -115,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
         except (FileNotFoundError, OSError) as err:
             print(f"Error: {err}", file=sys.stderr)
             return 1
-        if args.json:
+        if args.json or args.manifest:
             print(json.dumps([asdict(s) for s in symbols], ensure_ascii=False, indent=2))
             return 0
         for sym in symbols:
@@ -142,6 +210,8 @@ def main(argv: list[str] | None = None) -> int:
                 max_lines=args.max_lines,
                 line_numbers=args.line_numbers,
                 glob_pattern=args.glob,
+                with_deps=use_deps,
+                deps_depth=deps_depth,
             )
         else:
             results = slice_paths(
@@ -151,6 +221,8 @@ def main(argv: list[str] | None = None) -> int:
                 line_numbers=args.line_numbers,
                 glob_pattern=args.glob,
                 only_matching=args.only_matching,
+                with_deps=use_deps,
+                deps_depth=deps_depth,
             )
     except (FileNotFoundError, OSError, ValueError) as err:
         print(f"Error: {err}", file=sys.stderr)
@@ -166,6 +238,16 @@ def main(argv: list[str] | None = None) -> int:
             args.max_tokens,
             include_header=not args.no_header,
         )
+        if args.manifest:
+            payload = {
+                **_build_manifest_payload(pack.included),
+                "max_tokens": pack.max_tokens,
+                "budget_estimated_tokens": pack.estimated_tokens,
+                "truncated": list(pack.truncated),
+                "omitted": list(pack.omitted),
+            }
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+            return 0
         if args.json:
             payload = {
                 "max_tokens": pack.max_tokens,
@@ -182,10 +264,15 @@ def main(argv: list[str] | None = None) -> int:
         ]
         footer = f"# [Budget: {pack.estimated_tokens}/{pack.max_tokens} est. tokens"
         if pack.omitted:
-            footer += f" | omitted ({len(pack.omitted)}): {', '.join(Path(p).name for p in pack.omitted)}"
+            omitted_names = ", ".join(Path(p).name for p in pack.omitted)
+            footer += f" | omitted ({len(pack.omitted)}): {omitted_names}"
         footer += "]"
         rendered.append(footer)
         print("\n\n".join(rendered))
+        return 0
+
+    if args.manifest:
+        print(json.dumps(_build_manifest_payload(results), ensure_ascii=False, indent=2))
         return 0
 
     single_file_input = (

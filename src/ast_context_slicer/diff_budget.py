@@ -170,6 +170,8 @@ def slice_from_diff(
     max_lines: int = 120,
     line_numbers: bool = False,
     glob_pattern: str | None = None,
+    with_deps: bool = False,
+    deps_depth: int = 1,
 ) -> list[SliceResult]:
     """Slice files present in a unified diff, expanding ONLY symbols touched by changed hunks."""
     root_path = Path(root).resolve()
@@ -195,6 +197,8 @@ def slice_from_diff(
                 target=merged_targets or None,
                 max_lines=max_lines,
                 line_numbers=line_numbers,
+                with_deps=with_deps,
+                deps_depth=deps_depth,
             )
         )
     return results

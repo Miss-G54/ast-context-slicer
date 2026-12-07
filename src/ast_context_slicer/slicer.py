@@ -7,6 +7,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from .deps import resolve_python_target_deps
 from .discovery import iter_source_files
 from .fallback import extract_fallback_symbols, slice_text_fallback
 
@@ -213,6 +214,8 @@ def slice_python_code(
     source: str,
     target: str | Sequence[str] | None = None,
     line_numbers: bool = False,
+    with_deps: bool = False,
+    deps_depth: int = 1,
 ) -> str:
     """Return an AST outline of Python source code, expanding ``target`` symbol(s) if set."""
     try:
@@ -220,7 +223,15 @@ def slice_python_code(
     except SyntaxError as err:
         return f"# [AST Slicer Error: Syntax error in source: {err}]\n" + source[:500]
 
-    sliced_tree = OutlineTransformer(target_symbol=target).visit(tree)
+    norm_targets = _normalize_targets(target)
+    if with_deps and norm_targets:
+        effective_target: str | Sequence[str] | None = resolve_python_target_deps(
+            tree, norm_targets, depth=deps_depth
+        )
+    else:
+        effective_target = target
+
+    sliced_tree = OutlineTransformer(target_symbol=effective_target).visit(tree)
     orig_spans = [_node_span(node) for node in _iter_def_nodes(sliced_tree)] if line_numbers else []
     ast.fix_missing_locations(sliced_tree)
     try:
@@ -238,6 +249,8 @@ def slice_path(
     target: str | Sequence[str] | None = None,
     max_lines: int = 120,
     line_numbers: bool = False,
+    with_deps: bool = False,
+    deps_depth: int = 1,
 ) -> SliceResult:
     """Read ``file_path`` and return structured slice metrics alongside sliced content."""
     path = Path(file_path)
@@ -246,7 +259,13 @@ def slice_path(
 
     content = path.read_text(encoding="utf-8", errors="replace")
     if path.suffix.lower() in _PYTHON_SUFFIXES:
-        sliced = slice_python_code(content, target=target, line_numbers=line_numbers)
+        sliced = slice_python_code(
+            content,
+            target=target,
+            line_numbers=line_numbers,
+            with_deps=with_deps,
+            deps_depth=deps_depth,
+        )
     else:
         sliced = slice_text_fallback(
             content,
@@ -352,6 +371,8 @@ def slice_paths(
     line_numbers: bool = False,
     glob_pattern: str | None = None,
     only_matching: bool = False,
+    with_deps: bool = False,
+    deps_depth: int = 1,
 ) -> list[SliceResult]:
     """Slice one or more files or directories recursively and return ``SliceResult`` entries."""
     source_files = iter_source_files(paths, glob_pattern=glob_pattern)
@@ -364,6 +385,8 @@ def slice_paths(
             target=target,
             max_lines=max_lines,
             line_numbers=line_numbers,
+            with_deps=with_deps,
+            deps_depth=deps_depth,
         )
         for src_file in source_files
     ]
@@ -385,9 +408,18 @@ def slice_file(
     max_lines: int = 120,
     include_header: bool = True,
     line_numbers: bool = False,
+    with_deps: bool = False,
+    deps_depth: int = 1,
 ) -> str:
     """Slice ``file_path`` and return rendered text with an optional summary header."""
-    result = slice_path(file_path, target=target, max_lines=max_lines, line_numbers=line_numbers)
+    result = slice_path(
+        file_path,
+        target=target,
+        max_lines=max_lines,
+        line_numbers=line_numbers,
+        with_deps=with_deps,
+        deps_depth=deps_depth,
+    )
     if not include_header:
         return result.content
     return format_slice_header(result) + result.content
