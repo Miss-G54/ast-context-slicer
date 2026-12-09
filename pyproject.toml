@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ast-context-slicer"
-version = "0.6.0"
+version = "0.7.0"
 description = "Zero-dependency Python AST and text outline slicer for token-efficient coding agents."
 readme = "README.md"
 license = "MIT"
@@ -12,7 +12,7 @@ requires-python = ">=3.10"
 authors = [
   {name = "Miss-G54", email = "gemas54@keemail.me"},
 ]
-keywords = ["ast", "llm", "agents", "context", "cli", "python"]
+keywords = ["ast", "llm", "agents", "context", "cli", "python", "mcp"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
@@ -29,6 +29,7 @@ dev = ["pytest>=7.0", "ruff>=0.4"]
 
 [project.scripts]
 ast-slice = "ast_context_slicer.cli:main"
+ast-slice-mcp = "ast_context_slicer.mcp_server:main"
 
 [project.urls]
 Homepage = "https://github.com/Miss-G54/ast-context-slicer"

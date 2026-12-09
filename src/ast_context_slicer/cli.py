@@ -10,7 +10,9 @@ from dataclasses import asdict
 from pathlib import Path
 
 from . import __version__
+from .cross_deps import slice_with_cross_imports
 from .diff_budget import estimate_tokens, pack_results_to_budget, run_git_diff, slice_from_diff
+from .mcp_server import serve_stdio
 from .slicer import (
     SliceResult,
     extract_symbols,
@@ -82,6 +84,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional filename glob filter when slicing directories (e.g. '*.py')",
     )
     parser.add_argument(
+        "-x",
+        "--exclude",
+        action="append",
+        default=None,
+        metavar="GLOB",
+        help="Exclude files/directories matching GLOB (e.g. 'test_*', '*_pb2.py'); repeatable",
+    )
+    parser.add_argument(
         "-t",
         "--target",
         action="append",
@@ -99,6 +109,29 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="N",
         help="Transitive hop limit for --with-deps (default: 1; implies --with-deps)",
+    )
+    parser.add_argument(
+        "--resolve-imports",
+        action="store_true",
+        help="Expand locally imported Python modules/symbols referenced by entry file/targets",
+    )
+    parser.add_argument(
+        "--imports-depth",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Transitive hop limit for --resolve-imports (default: 1; implies --resolve-imports)",
+    )
+    parser.add_argument(
+        "--root",
+        default=None,
+        metavar="DIR",
+        help="Workspace root for --resolve-imports or --mcp server jail",
+    )
+    parser.add_argument(
+        "--mcp",
+        action="store_true",
+        help="Start read-only stdio MCP JSON-RPC server jailed to --root (or current dir)",
     )
     parser.add_argument(
         "-m",
@@ -164,14 +197,21 @@ def main(argv: list[str] | None = None) -> int:
     """Run the ``ast-slice`` CLI and return a process exit code."""
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.mcp:
+        return serve_stdio(root=args.root or ".")
     if args.max_tokens is not None and args.max_tokens <= 0:
         print("Error: --max-tokens must be a positive integer.", file=sys.stderr)
         return 1
     if args.deps_depth is not None and args.deps_depth <= 0:
         print("Error: --deps-depth must be a positive integer.", file=sys.stderr)
         return 1
+    if args.imports_depth is not None and args.imports_depth <= 0:
+        print("Error: --imports-depth must be a positive integer.", file=sys.stderr)
+        return 1
     use_deps = bool(args.with_deps or args.deps_depth is not None)
     deps_depth = args.deps_depth if args.deps_depth is not None else 1
+    use_imports = bool(args.resolve_imports or args.imports_depth is not None)
+    imports_depth = args.imports_depth if args.imports_depth is not None else 1
 
     diff_mode = args.git_diff is not None or args.diff_stdin
     if not args.paths and not diff_mode:
@@ -179,7 +219,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.symbols:
         try:
-            symbols = extract_symbols_from_paths(args.paths or ["."], glob_pattern=args.glob)
+            symbols = extract_symbols_from_paths(
+                args.paths or ["."],
+                glob_pattern=args.glob,
+                exclude_patterns=args.exclude,
+            )
         except (FileNotFoundError, OSError) as err:
             print(f"Error: {err}", file=sys.stderr)
             return 1
@@ -210,9 +254,27 @@ def main(argv: list[str] | None = None) -> int:
                 max_lines=args.max_lines,
                 line_numbers=args.line_numbers,
                 glob_pattern=args.glob,
+                exclude_patterns=args.exclude,
                 with_deps=use_deps,
                 deps_depth=deps_depth,
             )
+        elif use_imports:
+            results = []
+            seen_paths: set[str] = set()
+            for raw_p in args.paths:
+                for res in slice_with_cross_imports(
+                    raw_p,
+                    target=args.target,
+                    root=args.root,
+                    imports_depth=imports_depth,
+                    with_deps=use_deps,
+                    deps_depth=deps_depth,
+                    line_numbers=args.line_numbers,
+                    max_lines=args.max_lines,
+                ):
+                    if res.path not in seen_paths:
+                        seen_paths.add(res.path)
+                        results.append(res)
         else:
             results = slice_paths(
                 args.paths,
@@ -220,6 +282,7 @@ def main(argv: list[str] | None = None) -> int:
                 max_lines=args.max_lines,
                 line_numbers=args.line_numbers,
                 glob_pattern=args.glob,
+                exclude_patterns=args.exclude,
                 only_matching=args.only_matching,
                 with_deps=use_deps,
                 deps_depth=deps_depth,

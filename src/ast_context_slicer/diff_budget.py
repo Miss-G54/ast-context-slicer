@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from .discovery import matches_exclude
 from .slicer import SliceResult, extract_symbols, format_slice_header, slice_path
 
 _HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
@@ -170,6 +171,7 @@ def slice_from_diff(
     max_lines: int = 120,
     line_numbers: bool = False,
     glob_pattern: str | None = None,
+    exclude_patterns: Sequence[str] | None = None,
     with_deps: bool = False,
     deps_depth: int = 1,
 ) -> list[SliceResult]:
@@ -185,6 +187,12 @@ def slice_from_diff(
             continue
         candidate = _resolve_diff_candidate(rel, root_path, is_file_root)
         if candidate is None:
+            continue
+        if exclude_patterns and matches_exclude(
+            candidate,
+            exclude_patterns,
+            base_dir=root_path.parent if is_file_root else root_path,
+        ):
             continue
         touched = symbols_for_line_ranges(candidate, file_hunks[rel])
         merged_targets: list[str] = []

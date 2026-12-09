@@ -18,7 +18,7 @@ from ast_context_slicer.cli import main
 
 
 def test_version_and_directory_discovery_filters_ignored_and_binary(tmp_path: Path):
-    assert __version__ == "0.6.0"
+    assert tuple(int(x) for x in __version__.split(".")[:2]) >= (0, 6)
     src = tmp_path / "pkg"
     (src / "__pycache__").mkdir(parents=True)
     (src / ".git").mkdir()

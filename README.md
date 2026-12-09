@@ -12,6 +12,9 @@ Instead of loading hundreds of lines of boilerplate into context, `ast-context-s
 - class-level and module-level annotated attributes (`AnnAssign`, automatically compacting oversized literal tables to `...` unless targeted), constants (`Assign`), and PEP 695 `type` aliases,
 - full source bodies for one or more requested symbols (`-t func`, `-t ClassName`, `-t ClassName.method`, plus `--only-matching` across directories),
 - **same-file dependency expansion** (`--with-deps`, `--deps-depth N`) — walks Python AST references from targeted or diff-touched symbols to automatically expand local helper functions, `self.`/`cls.` methods, classes, and oversized constant tables (cycle-safe, respects shadowed local parameters),
+- **cross-file Python import resolution** (`--resolve-imports`, `--imports-depth N`) — resolves local relative and project-root Python imports (never crawling stdlib or site-packages), expanding *only* the imported/referenced symbols across dependent modules (cycle-safe, works with `--max-tokens` and `--manifest`),
+- **zero-dependency read-only stdio MCP server** (`ast-slice --mcp --root /path/to/repo` or `ast-slice-mcp --root /path/to/repo`) — exposes `slice_context`, `list_symbols`, `slice_git_diff`, and `resolve_imports` over JSON-RPC 2.0 (`Content-Length` + NDJSON auto-detect), strictly jailed to `--root` against path traversal,
+- **exclude glob filtering** (`-x` / `--exclude GLOB`, repeatable) — skips generated code, fixtures, or noisy subtrees (`-x "*_pb2.py" -x "tests/*"`) across slicing, `--symbols`, and `--git-diff`,
 - **diff-aware context slicing** (`--git-diff [REF]` / `--diff-stdin`) — parses unified diff hunks (supporting repo roots, subdirectories `ast-slice src/ --git-diff`, single files `ast-slice src/app.py --git-diff`, and quoted paths) and expands *only* the innermost modified functions/methods (Python AST + brace-tracked non-Python `.rs`/`.kt`/`.go`/`.ts`/`.c`/`.cpp`/`.sh`) while keeping sibling methods collapsed to `...`,
 - **deterministic token-budget packing** (`--max-tokens N`, `chars/4` estimator) — packs priority slices to fit a strict token budget with graceful line-boundary truncation and an explicit manifest of omitted files,
 - **agent-ready JSON manifest** (`--manifest`) — emits totals, per-file `estimated_tokens`, `byte_length`, symbol line spans, and sliced content in one envelope (compatible with `--max-tokens`),
@@ -36,8 +39,15 @@ Or run directly without installation (`PYTHONPATH=src python3 -m ast_context_sli
 # Structural outline of a Python file with original line ranges
 ast-slice path/to/module.py -n
 
-# Slice a directory tree recursively with a filename glob filter
-ast-slice src/ -g "*.py" -n
+# Slice a directory tree recursively with include/exclude globs
+ast-slice src/ -g "*.py" -x "*_pb2.py" -x "tests/*" -n
+
+# Expand a symbol AND the local Python modules/symbols it imports (2 hops)
+ast-slice src/app/routes.py -t handle_login --resolve-imports --imports-depth 2 --with-deps -n
+
+# Start the zero-dependency read-only stdio MCP server jailed to a repo
+ast-slice --mcp --root /path/to/repo
+# (or via standalone entrypoint: ast-slice-mcp --root /path/to/repo)
 
 # Expand multiple Python functions, Class.method targets, or non-Python blocks
 ast-slice path/to/module.py -t helper -t Calculator.add
@@ -63,6 +73,27 @@ ast-slice src/ -g "*.py" --json
 # Omit the summary comment header
 ast-slice path/to/module.py --no-header
 ```
+
+## MCP Integration (Claude Code / Cursor / Codex / Antigravity)
+
+Zero extra packages required — register `ast-slice-mcp` directly in your MCP client config:
+
+```json
+{
+  "mcpServers": {
+    "ast-context-slicer": {
+      "command": "ast-slice-mcp",
+      "args": ["--root", "/path/to/your/repo"]
+    }
+  }
+}
+```
+
+Available read-only MCP tools:
+- `slice_context` — AST outline / targeted symbol expansion with `--with-deps`, `--exclude`, and `--max-tokens`.
+- `list_symbols` — fast symbol index with case-insensitive substring or wildcard `query`.
+- `slice_git_diff` — diff-aware AST expansion of modified functions/methods only.
+- `resolve_imports` — cross-file Python import & symbol dependency slicing within `--root`.
 
 ## Python API
 
