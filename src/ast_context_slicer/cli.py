@@ -10,6 +10,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from . import __version__
+from .callers import find_callers, format_callers_text
 from .cross_deps import slice_with_cross_imports
 from .diff_budget import estimate_tokens, pack_results_to_budget, run_git_diff, slice_from_diff
 from .mcp_server import serve_stdio
@@ -167,6 +168,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="List extracted symbol names and line ranges instead of sliced code",
     )
     parser.add_argument(
+        "--callers",
+        default=None,
+        metavar="SYMBOL",
+        help="Find AST-verified Python call sites for SYMBOL (or Class.method) across paths",
+    )
+    parser.add_argument(
         "--only-matching",
         action="store_true",
         help="When --target is set, omit files that do not define any target symbol",
@@ -237,6 +244,29 @@ def main(argv: list[str] | None = None) -> int:
                 else f"L{sym.start_line}-L{sym.end_line}"
             )
             print(f"{sym.path}:{span}\t{sym.kind}\t{sym.name}")
+        return 0
+
+    if args.callers:
+        root_dir = Path(args.root).resolve() if args.root else (
+            Path(args.paths[0]).resolve() if len(args.paths) == 1 and Path(args.paths[0]).is_dir() else Path.cwd()
+        )
+        hits = find_callers(
+            args.paths or ["."],
+            args.callers,
+            root=root_dir,
+            glob_pattern=args.glob or "*.py",
+            exclude=args.exclude,
+        )
+        if args.json or args.manifest:
+            print(
+                json.dumps(
+                    {"symbol": args.callers, "count": len(hits), "callers": [h.to_dict() for h in hits]},
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+        else:
+            print(format_callers_text(args.callers, hits))
         return 0
 
     try:

@@ -66,8 +66,8 @@ def _build_pkg_workspace(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_version_is_070() -> None:
-    assert __version__ == "0.7.0"
+def test_version_is_semver() -> None:
+    assert tuple(int(p) for p in __version__.split(".")[:3]) >= (0, 8, 0)
 
 
 def test_exclude_globs_discovery_slice_symbols_and_cli(tmp_path: Path, capsys) -> None:
@@ -134,7 +134,7 @@ def test_cross_file_imports_depth1_and_depth2_and_cycles(tmp_path: Path, capsys)
     assert rc == 0
     manifest = json.loads(capsys.readouterr().out)
     assert manifest["total_files"] == 4
-    assert manifest["version"] == "0.7.0"
+    assert manifest["version"] == __version__
 
     # Invalid --imports-depth returns rc=1
     assert cli_main([str(app_py), "--imports-depth", "0"]) == 1
@@ -147,13 +147,13 @@ def test_mcp_server_tools_and_security_jail(tmp_path: Path) -> None:
 
     init_resp = srv.handle_request({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
     assert init_resp is not None
-    assert init_resp["result"]["serverInfo"]["version"] == "0.7.0"
+    assert init_resp["result"]["serverInfo"]["version"] == __version__
     assert srv.handle_request({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
     assert srv.handle_request({"jsonrpc": "2.0", "id": 2, "method": "ping"})["result"] == {}
 
     tools_resp = srv.handle_request({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
     tool_names = {t["name"] for t in tools_resp["result"]["tools"]}
-    assert tool_names == {"slice_context", "list_symbols", "slice_git_diff", "resolve_imports"}
+    assert tool_names == {"slice_context", "list_symbols", "slice_git_diff", "resolve_imports", "find_callers"}
 
     # 1. slice_context with exclude & max_tokens
     res_slice = srv.call_tool(

@@ -1,7 +1,8 @@
 """AST Context Slicer package."""
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 
+from .callers import CallerHit, find_callers, format_callers_text
 from .cross_deps import (
     ImportBinding,
     discover_project_roots,
@@ -36,6 +37,7 @@ from .slicer import (
 __all__ = [
     "AstSlicerMcpServer",
     "BudgetPack",
+    "CallerHit",
     "ImportBinding",
     "OutlineTransformer",
     "SliceResult",
@@ -46,6 +48,8 @@ __all__ = [
     "extract_import_bindings",
     "extract_symbols",
     "extract_symbols_from_paths",
+    "find_callers",
+    "format_callers_text",
     "iter_source_files",
     "matches_exclude",
     "pack_results_to_budget",

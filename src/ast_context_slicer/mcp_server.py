@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from . import __version__
+from .callers import find_callers
 from .cross_deps import slice_with_cross_imports
 from .diff_budget import pack_results_to_budget, run_git_diff, slice_from_diff
 from .slicer import SliceResult, extract_symbols_from_paths, format_slice_header, slice_paths
@@ -106,6 +107,27 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
                 "max_tokens": {"type": "integer"},
             },
             "required": ["file_path"],
+        },
+    },
+    {
+        "name": "find_callers",
+        "description": (
+            "Find AST-verified Python call sites (`foo(...)` and `obj.foo(...)`) for a symbol "
+            "or `Class.method` across workspace paths, returning file, line, and enclosing symbol."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "symbol": {"type": "string", "description": "Function/method name or `Class.method`."},
+                "paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Relative paths within workspace root (default ['.']).",
+                },
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "limit": {"type": "integer", "default": 200},
+            },
+            "required": ["symbol"],
         },
     },
 ]
@@ -238,6 +260,25 @@ class AstSlicerMcpServer:
                 line_numbers=bool(args.get("line_numbers", True)),
             )
             return _render_results(results, int(max_tok) if max_tok is not None else None)
+
+        if name == "find_callers":
+            sym = str(args.get("symbol") or "").strip()
+            if not sym:
+                raise ValueError("symbol is required")
+            raw_paths = _as_str_list(args.get("paths")) or ["."]
+            jailed = [safe_resolve_path(p, self.root) for p in raw_paths]
+            hits = find_callers(
+                jailed,
+                sym,
+                root=self.root,
+                exclude=_as_str_list(args.get("exclude")) or None,
+                limit=int(args.get("limit") or 200),
+            )
+            return json.dumps(
+                {"symbol": sym, "count": len(hits), "callers": [h.to_dict() for h in hits]},
+                ensure_ascii=False,
+                indent=2,
+            )
 
         raise ValueError(f"Unknown tool: {name}")
 
