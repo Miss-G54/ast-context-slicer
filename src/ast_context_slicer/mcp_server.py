@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from . import __version__
+from .callees import find_callees, find_subclasses
 from .callers import find_callers
 from .cross_deps import slice_with_cross_imports
 from .diff_budget import pack_results_to_budget, run_git_diff, slice_from_diff
@@ -128,6 +129,42 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
                 "limit": {"type": "integer", "default": 200},
             },
             "required": ["symbol"],
+        },
+    },
+    {
+        "name": "find_callees",
+        "description": "Find AST-verified Python calls emitted inside a target function, Class.method, or Class.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "symbol": {"type": "string", "description": "Target function, `Class.method`, or `Class`."},
+                "paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Relative paths within workspace root (default ['.']).",
+                },
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "limit": {"type": "integer", "default": 200},
+            },
+            "required": ["symbol"],
+        },
+    },
+    {
+        "name": "find_subclasses",
+        "description": "Find Python classes inheriting directly from a given base class name across workspace paths.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "base_class": {"type": "string", "description": "Base class name (e.g. `BaseHandler` or `pkg.Base`)."},
+                "paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Relative paths within workspace root (default ['.']).",
+                },
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "limit": {"type": "integer", "default": 200},
+            },
+            "required": ["base_class"],
         },
     },
 ]
@@ -261,21 +298,27 @@ class AstSlicerMcpServer:
             )
             return _render_results(results, int(max_tok) if max_tok is not None else None)
 
-        if name == "find_callers":
-            sym = str(args.get("symbol") or "").strip()
-            if not sym:
-                raise ValueError("symbol is required")
+        graph_queries = {
+            "find_callers": ("symbol", find_callers, "callers"),
+            "find_callees": ("symbol", find_callees, "callees"),
+            "find_subclasses": ("base_class", find_subclasses, "subclasses"),
+        }
+        if name in graph_queries:
+            arg_key, finder, out_key = graph_queries[name]
+            target_val = str(args.get(arg_key) or "").strip()
+            if not target_val:
+                raise ValueError(f"{arg_key} is required")
             raw_paths = _as_str_list(args.get("paths")) or ["."]
             jailed = [safe_resolve_path(p, self.root) for p in raw_paths]
-            hits = find_callers(
+            hits = finder(
                 jailed,
-                sym,
+                target_val,
                 root=self.root,
                 exclude=_as_str_list(args.get("exclude")) or None,
                 limit=int(args.get("limit") or 200),
             )
             return json.dumps(
-                {"symbol": sym, "count": len(hits), "callers": [h.to_dict() for h in hits]},
+                {arg_key: target_val, "count": len(hits), out_key: [h.to_dict() for h in hits]},
                 ensure_ascii=False,
                 indent=2,
             )

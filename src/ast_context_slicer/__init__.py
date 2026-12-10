@@ -1,7 +1,15 @@
 """AST Context Slicer package."""
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 
+from .callees import (
+    CalleeHit,
+    SubclassHit,
+    find_callees,
+    find_subclasses,
+    format_callees_text,
+    format_subclasses_text,
+)
 from .callers import CallerHit, find_callers, format_callers_text
 from .cross_deps import (
     ImportBinding,
@@ -37,10 +45,12 @@ from .slicer import (
 __all__ = [
     "AstSlicerMcpServer",
     "BudgetPack",
+    "CalleeHit",
     "CallerHit",
     "ImportBinding",
     "OutlineTransformer",
     "SliceResult",
+    "SubclassHit",
     "SymbolInfo",
     "__version__",
     "discover_project_roots",
@@ -48,8 +58,12 @@ __all__ = [
     "extract_import_bindings",
     "extract_symbols",
     "extract_symbols_from_paths",
+    "find_callees",
     "find_callers",
+    "find_subclasses",
+    "format_callees_text",
     "format_callers_text",
+    "format_subclasses_text",
     "iter_source_files",
     "matches_exclude",
     "pack_results_to_budget",

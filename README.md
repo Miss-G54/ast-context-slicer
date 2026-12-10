@@ -94,6 +94,9 @@ Available read-only MCP tools:
 - `list_symbols` — fast symbol index with case-insensitive substring or wildcard `query`.
 - `slice_git_diff` — diff-aware AST expansion of modified functions/methods only.
 - `resolve_imports` — cross-file Python import & symbol dependency slicing within `--root`.
+- `find_callers` — reverse AST call-graph lookup (`--callers SYMBOL`).
+- `find_callees` — forward AST call lookup emitted inside a function, `Class.method`, or `Class` (`--callees SYMBOL`).
+- `find_subclasses` — AST inheritance lookup finding direct subclasses (`--subclasses BASE_CLASS`).
 
 ## Python API
 

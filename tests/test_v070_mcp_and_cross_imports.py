@@ -153,7 +153,15 @@ def test_mcp_server_tools_and_security_jail(tmp_path: Path) -> None:
 
     tools_resp = srv.handle_request({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
     tool_names = {t["name"] for t in tools_resp["result"]["tools"]}
-    assert tool_names == {"slice_context", "list_symbols", "slice_git_diff", "resolve_imports", "find_callers"}
+    assert tool_names == {
+        "slice_context",
+        "list_symbols",
+        "slice_git_diff",
+        "resolve_imports",
+        "find_callers",
+        "find_callees",
+        "find_subclasses",
+    }
 
     # 1. slice_context with exclude & max_tokens
     res_slice = srv.call_tool(
