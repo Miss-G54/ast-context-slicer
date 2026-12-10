@@ -161,6 +161,7 @@ def test_mcp_server_tools_and_security_jail(tmp_path: Path) -> None:
         "find_callers",
         "find_callees",
         "find_subclasses",
+        "find_references",
     }
 
     # 1. slice_context with exclude & max_tokens

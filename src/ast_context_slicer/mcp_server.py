@@ -22,6 +22,7 @@ from .callees import find_callees, find_subclasses
 from .callers import find_callers
 from .cross_deps import slice_with_cross_imports
 from .diff_budget import pack_results_to_budget, run_git_diff, slice_from_diff
+from .references import find_references
 from .slicer import SliceResult, extract_symbols_from_paths, format_slice_header, slice_paths
 
 PROTOCOL_VERSION = "2024-11-05"
@@ -167,6 +168,27 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
             "required": ["base_class"],
         },
     },
+    {
+        "name": "find_references",
+        "description": (
+            "Find AST-verified Python references (imports, decorators, bases, annotations, "
+            "calls, attributes, exceptions, and bare reads) for a symbol across workspace paths."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "symbol": {"type": "string", "description": "Symbol name or `obj.attr`."},
+                "paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Relative paths within workspace root (default ['.']).",
+                },
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "limit": {"type": "integer", "default": 200},
+            },
+            "required": ["symbol"],
+        },
+    },
 ]
 
 
@@ -302,6 +324,7 @@ class AstSlicerMcpServer:
             "find_callers": ("symbol", find_callers, "callers"),
             "find_callees": ("symbol", find_callees, "callees"),
             "find_subclasses": ("base_class", find_subclasses, "subclasses"),
+            "find_references": ("symbol", find_references, "references"),
         }
         if name in graph_queries:
             arg_key, finder, out_key = graph_queries[name]

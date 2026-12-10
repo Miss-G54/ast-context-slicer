@@ -15,6 +15,7 @@ from .callers import find_callers, format_callers_text
 from .cross_deps import slice_with_cross_imports
 from .diff_budget import estimate_tokens, pack_results_to_budget, run_git_diff, slice_from_diff
 from .mcp_server import serve_stdio
+from .references import find_references, format_references_text
 from .slicer import (
     SliceResult,
     extract_symbols,
@@ -187,6 +188,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Find Python classes inheriting directly from BASE_CLASS across paths",
     )
     parser.add_argument(
+        "--references",
+        default=None,
+        metavar="SYMBOL",
+        help="Find AST-verified Python references (imports, types, bases, decorators, calls) for SYMBOL",
+    )
+    parser.add_argument(
         "--only-matching",
         action="store_true",
         help="When --target is set, omit files that do not define any target symbol",
@@ -234,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
     imports_depth = args.imports_depth if args.imports_depth is not None else 1
 
     diff_mode = args.git_diff is not None or args.diff_stdin
-    graph_mode = bool(args.callers or args.callees or args.subclasses)
+    graph_mode = bool(args.callers or args.callees or args.subclasses or args.references)
     if not args.paths and not diff_mode and not graph_mode:
         parser.error("the following arguments are required: PATH (unless --git-diff/--diff-stdin)")
 
@@ -264,6 +271,7 @@ def main(argv: list[str] | None = None) -> int:
         (args.callers, "symbol", find_callers, format_callers_text, "callers"),
         (args.callees, "symbol", find_callees, format_callees_text, "callees"),
         (args.subclasses, "base_class", find_subclasses, format_subclasses_text, "subclasses"),
+        (args.references, "symbol", find_references, format_references_text, "references"),
     ):
         if flag_val:
             root_dir = Path(args.root).resolve() if args.root else (
