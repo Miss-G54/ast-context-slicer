@@ -22,6 +22,7 @@ from .callees import find_callees, find_subclasses
 from .callers import find_callers
 from .cross_deps import slice_with_cross_imports
 from .diff_budget import pack_results_to_budget, run_git_diff, slice_from_diff
+from .impact import analyze_impact
 from .references import find_references
 from .slicer import SliceResult, extract_symbols_from_paths, format_slice_header, slice_paths
 
@@ -189,6 +190,28 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
             "required": ["symbol"],
         },
     },
+    {
+        "name": "find_impact",
+        "description": (
+            "Compute AST blast-radius report for a symbol (direct & transitive callers, references, "
+            "subclasses, affected files, and deterministic risk_level)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "symbol": {"type": "string", "description": "Target symbol or `Class.method`."},
+                "paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Relative paths within workspace root (default ['.']).",
+                },
+                "depth": {"type": "integer", "default": 2, "description": "Caller hop depth (1-3)."},
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "limit": {"type": "integer", "default": 200},
+            },
+            "required": ["symbol"],
+        },
+    },
 ]
 
 
@@ -345,6 +368,22 @@ class AstSlicerMcpServer:
                 ensure_ascii=False,
                 indent=2,
             )
+
+        if name == "find_impact":
+            target_val = str(args.get("symbol") or "").strip()
+            if not target_val:
+                raise ValueError("symbol is required")
+            raw_paths = _as_str_list(args.get("paths")) or ["."]
+            jailed = [safe_resolve_path(p, self.root) for p in raw_paths]
+            rep = analyze_impact(
+                jailed,
+                target_val,
+                root=self.root,
+                exclude=_as_str_list(args.get("exclude")) or None,
+                depth=int(args.get("depth") or 2),
+                limit=int(args.get("limit") or 200),
+            )
+            return json.dumps(rep.to_dict(), ensure_ascii=False, indent=2)
 
         raise ValueError(f"Unknown tool: {name}")
 

@@ -14,6 +14,7 @@ from .callees import find_callees, find_subclasses, format_callees_text, format_
 from .callers import find_callers, format_callers_text
 from .cross_deps import slice_with_cross_imports
 from .diff_budget import estimate_tokens, pack_results_to_budget, run_git_diff, slice_from_diff
+from .impact import analyze_impact, format_impact_text
 from .mcp_server import serve_stdio
 from .references import find_references, format_references_text
 from .slicer import (
@@ -194,6 +195,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="Find AST-verified Python references (imports, types, bases, decorators, calls) for SYMBOL",
     )
     parser.add_argument(
+        "--impact",
+        default=None,
+        metavar="SYMBOL",
+        help="Compute AST blast-radius report (direct/transitive callers, refs, subclasses) for SYMBOL",
+    )
+    parser.add_argument(
+        "--impact-depth",
+        type=int,
+        default=2,
+        metavar="N",
+        help="Transitive caller hop depth for --impact (1-3, default: 2)",
+    )
+    parser.add_argument(
         "--only-matching",
         action="store_true",
         help="When --target is set, omit files that do not define any target symbol",
@@ -241,9 +255,27 @@ def main(argv: list[str] | None = None) -> int:
     imports_depth = args.imports_depth if args.imports_depth is not None else 1
 
     diff_mode = args.git_diff is not None or args.diff_stdin
-    graph_mode = bool(args.callers or args.callees or args.subclasses or args.references)
+    graph_mode = bool(args.callers or args.callees or args.subclasses or args.references or args.impact)
     if not args.paths and not diff_mode and not graph_mode:
         parser.error("the following arguments are required: PATH (unless --git-diff/--diff-stdin)")
+
+    if args.impact:
+        root_dir = Path(args.root).resolve() if args.root else (
+            Path(args.paths[0]).resolve() if len(args.paths) == 1 and Path(args.paths[0]).is_dir() else Path.cwd()
+        )
+        rep = analyze_impact(
+            args.paths or ["."],
+            args.impact,
+            root=root_dir,
+            glob_pattern=args.glob or "*.py",
+            exclude=args.exclude,
+            depth=args.impact_depth,
+        )
+        if args.json or args.manifest:
+            print(json.dumps(rep.to_dict(), ensure_ascii=False, indent=2))
+        else:
+            print(format_impact_text(rep))
+        return 0
 
     if args.symbols:
         try:
