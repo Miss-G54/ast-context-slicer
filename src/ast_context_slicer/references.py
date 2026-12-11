@@ -34,6 +34,20 @@ def module_matches(mod_name: str | None, qualifier: str) -> bool:
     return mod_name == qualifier or mod_name.endswith(f".{qualifier}")
 
 
+def _resolve_import_from_module(rel_path: str, module: str | None, level: int) -> str | None:
+    """Resolve relative `from .pkg import x` targets against `rel_path`."""
+    if level <= 0:
+        return module
+    pkg_parts = [p for p in rel_path.replace("\\", "/").split("/")[:-1] if p and p != "."]
+    drop = level - 1
+    if drop > len(pkg_parts):
+        return module
+    base = pkg_parts[: len(pkg_parts) - drop]
+    if module:
+        base.extend(module.split("."))
+    return ".".join(base) if base else None
+
+
 class _ReferenceVisitor(ast.NodeVisitor):
     def __init__(
         self,
@@ -93,14 +107,22 @@ class _ReferenceVisitor(ast.NodeVisitor):
 
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
-            leaf = alias.name.rsplit(".", 1)[-1]
-            if not self.attribute_only and (
-                leaf == self.target_name or alias.asname == self.target_name
-            ):
+            mod_part, _, leaf = alias.name.rpartition(".")
+            if self.attribute_only:
+                if leaf == self.target_name and self._module_matches(mod_part):
+                    self._emit(alias, "import")
+                    if alias.asname:
+                        self._local_names.add(alias.asname)
+            elif leaf == self.target_name or alias.asname == self.target_name:
                 self._emit(alias, "import")
+                if alias.asname:
+                    self._local_names.add(alias.asname)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
-        if not self._module_matches(node.module):
+        resolved_mod = _resolve_import_from_module(
+            self.rel_path, node.module, int(getattr(node, "level", 0) or 0)
+        )
+        if not self._module_matches(resolved_mod):
             return
         for alias in node.names:
             leaf = alias.name.rsplit(".", 1)[-1]
@@ -112,9 +134,10 @@ class _ReferenceVisitor(ast.NodeVisitor):
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         self._visit_with_role(node.decorator_list, "decorator")
+        self._visit_with_role(getattr(node, "type_params", ()), "annotation")
         self._visit_with_role(node.bases, "base_class")
         for kw in node.keywords:
-            self.visit(kw)
+            self._visit_with_role(kw.value, "base_class")
         self._scope.append(node.name)
         try:
             for stmt in node.body:
@@ -124,6 +147,7 @@ class _ReferenceVisitor(ast.NodeVisitor):
 
     def _visit_func(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         self._visit_with_role(node.decorator_list, "decorator")
+        self._visit_with_role(getattr(node, "type_params", ()), "annotation")
         self._scope.append(node.name)
         try:
             all_args = [
