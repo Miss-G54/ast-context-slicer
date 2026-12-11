@@ -33,15 +33,25 @@ class _ReferenceVisitor(ast.NodeVisitor):
         lines: list[str],
         target_name: str,
         attribute_only: bool,
+        qualifier: str = "",
     ) -> None:
         self.rel_path = rel_path
         self.lines = lines
         self.target_name = target_name
         self.attribute_only = attribute_only
+        self.qualifier = qualifier
+        self._local_names: set[str] = set() if attribute_only else {target_name}
         self._scope: list[str] = []
         self._role_stack: list[str] = []
         self._handled_nodes: set[int] = set()
         self.hits: list[ReferenceHit] = []
+
+    def _module_matches(self, mod_name: str | None) -> bool:
+        if not self.qualifier:
+            return True
+        if not mod_name:
+            return False
+        return mod_name == self.qualifier or mod_name.endswith(f".{self.qualifier}")
 
     def _enclosing(self) -> str:
         return ".".join(self._scope) if self._scope else "<module>"
@@ -85,12 +95,15 @@ class _ReferenceVisitor(ast.NodeVisitor):
                 self._emit(alias, "import")
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        if not self._module_matches(node.module):
+            return
         for alias in node.names:
             leaf = alias.name.rsplit(".", 1)[-1]
-            if not self.attribute_only and (
-                leaf == self.target_name or alias.asname == self.target_name
-            ):
+            if leaf == self.target_name or (not self.attribute_only and alias.asname == self.target_name):
                 self._emit(alias, "import")
+                local = alias.asname or leaf
+                if local and local != "*":
+                    self._local_names.add(local)
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         self._visit_with_role(node.decorator_list, "decorator")
@@ -155,7 +168,7 @@ class _ReferenceVisitor(ast.NodeVisitor):
         role = self._active_role()
         matched_kind = role if role in ("decorator", "raise") else "call"
         if (
-            isinstance(func, ast.Name) and func.id == self.target_name and not self.attribute_only
+            isinstance(func, ast.Name) and func.id in self._local_names
         ) or (isinstance(func, ast.Attribute) and func.attr == self.target_name):
             self._emit(node, matched_kind)
             self._handled_nodes.add(id(func))
@@ -168,11 +181,7 @@ class _ReferenceVisitor(ast.NodeVisitor):
         self.visit(node.value)
 
     def visit_Name(self, node: ast.Name) -> None:
-        if (
-            id(node) not in self._handled_nodes
-            and not self.attribute_only
-            and node.id == self.target_name
-        ):
+        if id(node) not in self._handled_nodes and node.id in self._local_names:
             self._emit(node, self._active_role() or "name")
 
 
@@ -190,7 +199,7 @@ def find_references(
     if not clean_sym:
         raise ValueError("symbol must be a non-empty string")
     attribute_only = "." in clean_sym
-    target_name = clean_sym.rsplit(".", 1)[-1]
+    qualifier, target_name = clean_sym.rsplit(".", 1) if attribute_only else ("", clean_sym)
     base_root = Path(root).resolve() if root is not None else None
     cap = max(1, int(limit or 200))
 
@@ -215,6 +224,7 @@ def find_references(
             lines=source.splitlines(),
             target_name=target_name,
             attribute_only=attribute_only,
+            qualifier=qualifier,
         )
         visitor.visit(tree)
         all_hits.extend(visitor.hits)
