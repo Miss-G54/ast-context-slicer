@@ -25,6 +25,15 @@ class ReferenceHit:
         return asdict(self)
 
 
+def module_matches(mod_name: str | None, qualifier: str) -> bool:
+    """Return True when an imported module matches a dotted symbol qualifier."""
+    if not qualifier:
+        return True
+    if not mod_name:
+        return False
+    return mod_name == qualifier or mod_name.endswith(f".{qualifier}")
+
+
 class _ReferenceVisitor(ast.NodeVisitor):
     def __init__(
         self,
@@ -47,11 +56,7 @@ class _ReferenceVisitor(ast.NodeVisitor):
         self.hits: list[ReferenceHit] = []
 
     def _module_matches(self, mod_name: str | None) -> bool:
-        if not self.qualifier:
-            return True
-        if not mod_name:
-            return False
-        return mod_name == self.qualifier or mod_name.endswith(f".{self.qualifier}")
+        return module_matches(mod_name, self.qualifier)
 
     def _enclosing(self) -> str:
         return ".".join(self._scope) if self._scope else "<module>"

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .discovery import iter_source_files
+from .references import module_matches
 
 
 @dataclass(frozen=True)
@@ -31,18 +32,31 @@ class _CallSiteVisitor(ast.NodeVisitor):
         *,
         rel_path: str,
         lines: list[str],
+        qualifier: str,
         target_name: str,
         attribute_only: bool,
     ) -> None:
         self.rel_path = rel_path
         self.lines = lines
+        self.qualifier = qualifier
         self.target_name = target_name
         self.attribute_only = attribute_only
+        self._local_names: set[str] = set() if attribute_only else {target_name}
         self._scope: list[str] = []
         self.hits: list[CallerHit] = []
 
     def _enclosing(self) -> str:
         return ".".join(self._scope) if self._scope else "<module>"
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        if not module_matches(node.module, self.qualifier):
+            return
+        for alias in node.names:
+            leaf = alias.name.rsplit(".", 1)[-1]
+            if leaf == self.target_name or (not self.attribute_only and alias.asname == self.target_name):
+                local = alias.asname or leaf
+                if local and local != "*":
+                    self._local_names.add(local)
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         self._scope.append(node.name)
@@ -62,7 +76,7 @@ class _CallSiteVisitor(ast.NodeVisitor):
     def visit_Call(self, node: ast.Call) -> None:
         kind = ""
         func = node.func
-        if isinstance(func, ast.Name) and func.id == self.target_name and not self.attribute_only:
+        if isinstance(func, ast.Name) and func.id in self._local_names:
             kind = "direct"
         elif isinstance(func, ast.Attribute) and func.attr == self.target_name:
             kind = "attribute"
@@ -97,7 +111,7 @@ def find_callers(
         raise ValueError("symbol must be a non-empty string")
 
     attribute_only = "." in clean_sym
-    target_name = clean_sym.rsplit(".", 1)[-1]
+    qualifier, target_name = clean_sym.rsplit(".", 1) if attribute_only else ("", clean_sym)
     base_root = Path(root).resolve() if root is not None else None
 
     files = iter_source_files(paths, glob_pattern=glob_pattern, exclude_patterns=exclude)
@@ -124,6 +138,7 @@ def find_callers(
         visitor = _CallSiteVisitor(
             rel_path=rel,
             lines=source.splitlines(),
+            qualifier=qualifier,
             target_name=target_name,
             attribute_only=attribute_only,
         )
