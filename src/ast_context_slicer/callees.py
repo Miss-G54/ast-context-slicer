@@ -70,13 +70,16 @@ def _format_callee(func: ast.expr) -> tuple[str, str]:
     if isinstance(func, ast.Attribute):
         parts: list[str] = [func.attr]
         cur: ast.expr = func.value
-        while isinstance(cur, ast.Attribute) and len(parts) < 4:
+        while isinstance(cur, ast.Attribute) and len(parts) < 16:
             parts.append(cur.attr)
             cur = cur.value
         if isinstance(cur, ast.Name):
             parts.append(cur.id)
         elif isinstance(cur, ast.Call):
-            parts.append("<call>")
+            if isinstance(cur.func, ast.Name) and cur.func.id == "super":
+                parts.append("super()")
+            else:
+                parts.append("<call>")
         return ".".join(reversed(parts)), "attribute"
     return "", ""
 
@@ -102,9 +105,14 @@ class _CalleeVisitor(ast.NodeVisitor):
     def _matches_scope(self) -> bool:
         if not self._scope:
             return False
+        if not self.has_dot:
+            return self.target in self._scope
         qname = ".".join(self._scope)
-        return qname == self.target or (
-            not self.has_dot and (self._scope[-1] == self.target or self._scope[0] == self.target)
+        return (
+            qname == self.target
+            or qname.startswith(f"{self.target}.")
+            or qname.endswith(f".{self.target}")
+            or f".{self.target}." in qname
         )
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
@@ -162,6 +170,43 @@ def find_callees(
     return hits
 
 
+def _collect_import_aliases(tree: ast.Module) -> dict[str, str]:
+    aliases: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                local = alias.asname or alias.name.split(".", 1)[0]
+                if local and alias.name:
+                    aliases[local] = alias.name
+        elif isinstance(node, ast.ImportFrom):
+            mod = node.module or ""
+            for alias in node.names:
+                if alias.name == "*":
+                    continue
+                local = alias.asname or alias.name
+                target = f"{mod}.{alias.name}" if mod else alias.name
+                if local:
+                    aliases[local] = target
+    return aliases
+
+
+def _resolve_base_name(name: str, aliases: dict[str, str]) -> str:
+    if not name:
+        return ""
+    if "." in name:
+        head, rest = name.split(".", 1)
+        if head in aliases:
+            return f"{aliases[head]}.{rest}"
+        return name
+    return aliases.get(name, name)
+
+
+def _base_matches(raw_name: str, resolved_name: str, clean_base: str, leaf_target: str, has_dot: bool) -> bool:
+    if has_dot:
+        return raw_name == clean_base or resolved_name == clean_base or resolved_name.endswith(f".{clean_base}")
+    return raw_name.rsplit(".", 1)[-1] == leaf_target or resolved_name.rsplit(".", 1)[-1] == leaf_target
+
+
 def find_subclasses(
     paths: Sequence[str | Path],
     base_class: str,
@@ -181,12 +226,15 @@ def find_subclasses(
     hits: list[SubclassHit] = []
 
     for rel, tree in _iter_python_trees(paths, root=root, glob_pattern=glob_pattern, exclude=exclude):
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.ClassDef) or not node.bases:
-                continue
+        aliases = _collect_import_aliases(tree)
+        class_nodes = sorted(
+            (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.bases),
+            key=lambda n: (int(getattr(n, "lineno", 1)), int(getattr(n, "col_offset", 0))),
+        )
+        for node in class_nodes:
             base_names = [_expr_name(b) for b in node.bases]
             matched = any(
-                (bn == clean_base) if has_dot else (bn.rsplit(".", 1)[-1] == leaf_target)
+                _base_matches(bn, _resolve_base_name(bn, aliases), clean_base, leaf_target, has_dot)
                 for bn in base_names
                 if bn
             )
