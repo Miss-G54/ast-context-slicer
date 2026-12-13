@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
+
+import pytest
 
 from ast_context_slicer.references import find_references
 
@@ -36,12 +39,10 @@ def test_find_references_resolves_relative_imports_with_qualifier(tmp_path: Path
     assert ("pkg/direct.py", 5, "call") in triples
 
 
-def test_find_references_tracks_dotted_import_alias_and_pep695_type_params(tmp_path: Path) -> None:
+def test_find_references_tracks_dotted_import_alias(tmp_path: Path) -> None:
     (tmp_path / "app.py").write_text(
         "import pkg.Target as PT\n\n"
-        "class Box[T: Target]:\n"
-        "    pass\n\n"
-        "def wrap[U: Target](item: U) -> U:\n"
+        "def wrap(item: object) -> object:\n"
         "    return PT(item)\n",
         encoding="utf-8",
     )
@@ -49,9 +50,20 @@ def test_find_references_tracks_dotted_import_alias_and_pep695_type_params(tmp_p
     qual_hits = find_references([tmp_path], "pkg.Target", root=tmp_path)
     assert [(h.line, h.kind) for h in qual_hits] == [
         (1, "import"),
-        (7, "call"),
+        (4, "call"),
     ]
 
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="PEP 695 type parameter syntax requires Python 3.12+")
+def test_find_references_tracks_pep695_type_params(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text(
+        "class Box[T: Target]:\n"
+        "    pass\n\n"
+        "def wrap[U: Target](item: U) -> U:\n"
+        "    return item\n",
+        encoding="utf-8",
+    )
+
     plain_hits = find_references([tmp_path], "Target", root=tmp_path)
-    assert any(h.line == 3 and h.kind == "annotation" for h in plain_hits)
-    assert any(h.line == 6 and h.kind == "annotation" for h in plain_hits)
+    assert any(h.line == 1 and h.kind == "annotation" for h in plain_hits)
+    assert any(h.line == 4 and h.kind == "annotation" for h in plain_hits)
