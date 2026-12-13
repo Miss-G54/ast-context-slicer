@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .deps import resolve_python_target_deps
+from .discovery import read_source_text
 from .slicer import SliceResult, slice_path
 from .symbols import PYTHON_SUFFIXES
 
@@ -196,8 +197,8 @@ def _collect_local_import_edges(
     if file_path.suffix.lower() not in PYTHON_SUFFIXES or not file_path.is_file():
         return []
     try:
-        tree = ast.parse(file_path.read_text(encoding="utf-8", errors="replace"))
-    except SyntaxError:
+        tree = ast.parse(read_source_text(file_path))
+    except (OSError, SyntaxError, ValueError):
         return []
 
     effective_targets = (
@@ -256,6 +257,8 @@ def slice_with_cross_imports(
         raise FileNotFoundError(f"File not found: {file_path}")
 
     project_root, import_roots = discover_project_roots(entry, explicit_root=root)
+    if root is not None and not _is_within_root(entry, project_root):
+        raise ValueError(f"Entry path escapes explicit root: {file_path}")
     if isinstance(target, str):
         seed_targets: tuple[str, ...] = (target.strip(),) if target.strip() else ()
     elif target is None:

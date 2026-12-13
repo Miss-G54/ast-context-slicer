@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .deps import resolve_python_target_deps
-from .discovery import iter_source_files
+from .discovery import iter_source_files, read_source_text
 from .fallback import slice_text_fallback
 from .symbols import (
     DEF_TYPES as _DEF_TYPES,
@@ -224,10 +224,11 @@ def slice_python_code(
     deps_depth: int = 1,
 ) -> str:
     """Return an AST outline of Python source code, expanding ``target`` symbol(s) if set."""
+    clean_source = source.lstrip("\ufeff")
     try:
-        tree = ast.parse(source)
-    except SyntaxError as err:
-        return f"# [AST Slicer Error: Syntax error in source: {err}]\n" + source[:500]
+        tree = ast.parse(clean_source)
+    except (SyntaxError, ValueError) as err:
+        return f"# [AST Slicer Error: Syntax error in source: {err}]\n" + clean_source[:500]
 
     norm_targets = _normalize_targets(target)
     if with_deps and norm_targets:
@@ -263,7 +264,7 @@ def slice_path(
     if not path.is_file():
         raise FileNotFoundError(f"File not found: {file_path}")
 
-    content = path.read_text(encoding="utf-8", errors="replace")
+    content = read_source_text(path)
     if path.suffix.lower() in _PYTHON_SUFFIXES:
         sliced = slice_python_code(
             content,

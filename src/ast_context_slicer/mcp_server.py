@@ -23,67 +23,22 @@ from .callers import find_callers
 from .cross_deps import slice_with_cross_imports
 from .diff_budget import pack_results_to_budget, run_git_diff, slice_from_diff
 from .impact import analyze_impact
+from .mcp_protocol import (
+    MAX_MCP_BODY_BYTES,
+    PROTOCOL_VERSION,
+    parse_bool,
+    parse_int,
+    parse_str,
+    parse_str_list,
+    read_mcp_message,
+    safe_resolve_path,
+    write_mcp_message,
+)
 from .mcp_specs import TOOLS_SCHEMA
 from .references import find_references
 from .slicer import SliceResult, extract_symbols_from_paths, format_slice_header, slice_paths
 
-PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "ast-context-slicer", "version": __version__}
-MAX_MCP_BODY_BYTES = 4 * 1024 * 1024  # 4 MiB framing cap
-_MAX_MCP_HEADERS = 32
-_MAX_MCP_HEADER_LINE = 8192
-
-
-def safe_resolve_path(raw: str, root: Path) -> Path:
-    """Resolve ``raw`` relative to ``root`` and fail closed on any path escape."""
-    if not raw or "\x00" in raw:
-        raise ValueError(f"Invalid path: {raw!r}")
-    base = root.resolve()
-    cand = Path(raw)
-    resolved = cand.resolve() if cand.is_absolute() else (base / cand).resolve()
-    try:
-        resolved.relative_to(base)
-    except ValueError as exc:
-        raise ValueError(f"Path escapes workspace root: {raw}") from exc
-    return resolved
-
-
-def _as_str_list(val: Any) -> list[str]:
-    if val is None:
-        return []
-    if isinstance(val, str):
-        return [val] if val.strip() else []
-    if isinstance(val, Sequence):
-        return [str(v) for v in val if str(v).strip()]
-    return []
-
-
-def _parse_int(
-    args: dict[str, Any],
-    key: str,
-    default: int | None,
-    *,
-    min_val: int = 1,
-    max_val: int = 1_000_000,
-) -> int | None:
-    raw = args.get(key)
-    if raw is None:
-        return default
-    if isinstance(raw, bool) or not isinstance(raw, (int, str)):
-        raise TypeError(f"{key} must be an integer, got {type(raw).__name__}")
-    if isinstance(raw, str):
-        stripped = raw.strip()
-        if not stripped:
-            return default
-        try:
-            val = int(stripped)
-        except ValueError as exc:
-            raise ValueError(f"{key} must be an integer, got {raw!r}") from exc
-    else:
-        val = raw
-    if val < min_val:
-        raise ValueError(f"{key} must be >= {min_val}, got {val}")
-    return min(val, max_val)
 
 
 def _render_results(results: Sequence[SliceResult], max_tokens: int | None) -> str:
@@ -118,33 +73,33 @@ class AstSlicerMcpServer:
 
     def _dispatch_tool(self, name: str, args: dict[str, Any]) -> str:
         if name == "slice_context":
-            raw_paths = _as_str_list(args.get("paths"))
+            raw_paths = parse_str_list(args, "paths")
             if not raw_paths:
                 raise ValueError("paths must be a non-empty list")
             jailed = [str(safe_resolve_path(p, self.root)) for p in raw_paths]
-            max_tok = _parse_int(args, "max_tokens", None, min_val=1, max_val=1_000_000)
-            deps_depth = _parse_int(args, "deps_depth", 1, min_val=1, max_val=16) or 1
+            max_tok = parse_int(args, "max_tokens", None, min_val=1, max_val=1_000_000)
+            deps_depth = parse_int(args, "deps_depth", 1, min_val=1, max_val=16) or 1
             results = slice_paths(
                 jailed,
-                target=_as_str_list(args.get("target")) or None,
-                line_numbers=bool(args.get("line_numbers", True)),
-                glob_pattern=args.get("glob") or None,
-                exclude_patterns=_as_str_list(args.get("exclude")) or None,
-                only_matching=bool(args.get("only_matching", False)),
-                with_deps=bool(args.get("with_deps", False)),
+                target=parse_str_list(args, "target") or None,
+                line_numbers=parse_bool(args, "line_numbers", True),
+                glob_pattern=parse_str(args, "glob") or None,
+                exclude_patterns=parse_str_list(args, "exclude") or None,
+                only_matching=parse_bool(args, "only_matching", False),
+                with_deps=parse_bool(args, "with_deps", False),
                 deps_depth=deps_depth,
             )
             return _render_results(results, max_tok)
 
         if name == "list_symbols":
-            raw_paths = _as_str_list(args.get("paths")) or ["."]
+            raw_paths = parse_str_list(args, "paths") or ["."]
             jailed = [str(safe_resolve_path(p, self.root)) for p in raw_paths]
             syms = extract_symbols_from_paths(
                 jailed,
-                glob_pattern=args.get("glob") or None,
-                exclude_patterns=_as_str_list(args.get("exclude")) or None,
+                glob_pattern=parse_str(args, "glob") or None,
+                exclude_patterns=parse_str_list(args, "exclude") or None,
             )
-            query = str(args.get("query") or "").strip().lower()
+            query = parse_str(args, "query").strip().lower()
             if query:
                 has_wild = any(ch in query for ch in "*?[")
                 syms = [
@@ -155,39 +110,43 @@ class AstSlicerMcpServer:
             return json.dumps([asdict(s) for s in syms], ensure_ascii=False, indent=2)
 
         if name == "slice_git_diff":
-            target_root = safe_resolve_path(str(args.get("path") or "."), self.root)
-            ref = str(args.get("ref") or "").strip() or None
+            target_root = safe_resolve_path(parse_str(args, "path", ".") or ".", self.root)
+            ref = parse_str(args, "ref").strip() or None
             if ref and ref.startswith("-"):
                 raise ValueError("git ref must not start with '-'")
-            max_tok = _parse_int(args, "max_tokens", None, min_val=1, max_val=1_000_000)
-            deps_depth = _parse_int(args, "deps_depth", 1, min_val=1, max_val=16) or 1
-            diff_text = run_git_diff(root=target_root, ref=ref)
+            max_tok = parse_int(args, "max_tokens", None, min_val=1, max_val=1_000_000)
+            deps_depth = parse_int(args, "deps_depth", 1, min_val=1, max_val=16) or 1
+            diff_text = run_git_diff(
+                root=target_root,
+                ref=ref,
+                ceiling_dir=self.root.parent,
+            )
             results = slice_from_diff(
                 diff_text,
                 root=target_root,
-                line_numbers=bool(args.get("line_numbers", True)),
-                exclude_patterns=_as_str_list(args.get("exclude")) or None,
-                with_deps=bool(args.get("with_deps", False)),
+                line_numbers=parse_bool(args, "line_numbers", True),
+                exclude_patterns=parse_str_list(args, "exclude") or None,
+                with_deps=parse_bool(args, "with_deps", False),
                 deps_depth=deps_depth,
             )
             return _render_results(results, max_tok)
 
         if name == "resolve_imports":
-            raw_file = str(args.get("file_path") or "").strip()
+            raw_file = parse_str(args, "file_path").strip()
             if not raw_file:
                 raise ValueError("file_path is required")
             jailed_file = safe_resolve_path(raw_file, self.root)
-            max_tok = _parse_int(args, "max_tokens", None, min_val=1, max_val=1_000_000)
-            imports_depth = _parse_int(args, "imports_depth", 1, min_val=1, max_val=8) or 1
-            deps_depth = _parse_int(args, "deps_depth", 1, min_val=1, max_val=16) or 1
+            max_tok = parse_int(args, "max_tokens", None, min_val=1, max_val=1_000_000)
+            imports_depth = parse_int(args, "imports_depth", 1, min_val=1, max_val=8) or 1
+            deps_depth = parse_int(args, "deps_depth", 1, min_val=1, max_val=16) or 1
             results = slice_with_cross_imports(
                 jailed_file,
-                target=_as_str_list(args.get("target")) or None,
+                target=parse_str_list(args, "target") or None,
                 root=self.root,
                 imports_depth=imports_depth,
-                with_deps=bool(args.get("with_deps", False)),
+                with_deps=parse_bool(args, "with_deps", False),
                 deps_depth=deps_depth,
-                line_numbers=bool(args.get("line_numbers", True)),
+                line_numbers=parse_bool(args, "line_numbers", True),
             )
             return _render_results(results, max_tok)
 
@@ -199,17 +158,17 @@ class AstSlicerMcpServer:
         }
         if name in graph_queries:
             arg_key, finder, out_key = graph_queries[name]
-            target_val = str(args.get(arg_key) or "").strip()
+            target_val = parse_str(args, arg_key).strip()
             if not target_val:
                 raise ValueError(f"{arg_key} is required")
-            raw_paths = _as_str_list(args.get("paths")) or ["."]
+            raw_paths = parse_str_list(args, "paths") or ["."]
             jailed = [safe_resolve_path(p, self.root) for p in raw_paths]
-            limit = _parse_int(args, "limit", 200, min_val=1, max_val=1000) or 200
+            limit = parse_int(args, "limit", 200, min_val=1, max_val=1000) or 200
             hits = finder(
                 jailed,
                 target_val,
                 root=self.root,
-                exclude=_as_str_list(args.get("exclude")) or None,
+                exclude=parse_str_list(args, "exclude") or None,
                 limit=limit,
             )
             return json.dumps(
@@ -219,18 +178,18 @@ class AstSlicerMcpServer:
             )
 
         if name == "find_impact":
-            target_val = str(args.get("symbol") or "").strip()
+            target_val = parse_str(args, "symbol").strip()
             if not target_val:
                 raise ValueError("symbol is required")
-            raw_paths = _as_str_list(args.get("paths")) or ["."]
+            raw_paths = parse_str_list(args, "paths") or ["."]
             jailed = [safe_resolve_path(p, self.root) for p in raw_paths]
-            depth = _parse_int(args, "depth", 2, min_val=1, max_val=5) or 2
-            limit = _parse_int(args, "limit", 200, min_val=1, max_val=1000) or 200
+            depth = parse_int(args, "depth", 2, min_val=1, max_val=5) or 2
+            limit = parse_int(args, "limit", 200, min_val=1, max_val=1000) or 200
             rep = analyze_impact(
                 jailed,
                 target_val,
                 root=self.root,
-                exclude=_as_str_list(args.get("exclude")) or None,
+                exclude=parse_str_list(args, "exclude") or None,
                 depth=depth,
                 limit=limit,
             )
@@ -247,7 +206,13 @@ class AstSlicerMcpServer:
                 "error": {"code": -32600, "message": "Invalid Request: payload must be a JSON object"},
             }
         req_id = req.get("id")
-        method = str(req.get("method") or "")
+        method = req.get("method", "")
+        if not isinstance(method, str):
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32600, "message": "Invalid Request: method must be a string"},
+            }
         raw_params = req.get("params")
         if raw_params is None:
             params: dict[str, Any] = {}
@@ -290,72 +255,13 @@ class AstSlicerMcpServer:
                     "error": {"code": -32602, "message": "Invalid arguments: expected JSON object"},
                 }
             return {"jsonrpc": "2.0", "id": req_id, "result": self.call_tool(tool_name, tool_args)}
+        if req_id is None:
+            return None
         return {
             "jsonrpc": "2.0",
             "id": req_id,
             "error": {"code": -32601, "message": f"Method not found: {method}"},
         }
-
-
-def _decode_json_object(raw: bytes) -> dict[str, Any]:
-    parsed = json.loads(raw.decode("utf-8"))
-    if not isinstance(parsed, dict):
-        raise TypeError("JSON-RPC payload must be a JSON object")
-    return parsed
-
-
-def read_mcp_message(stream: BinaryIO) -> tuple[dict[str, Any] | None, str]:
-    """Read one JSON-RPC message from ``stream``; returns ``(payload, framing_mode)``."""
-    while True:
-        line = stream.readline(_MAX_MCP_HEADER_LINE + 1)
-        if not line:
-            return None, "ndjson"
-        if len(line) > _MAX_MCP_HEADER_LINE and not line.lower().startswith(b"content-length:"):
-            rest = stream.readline(MAX_MCP_BODY_BYTES - len(line) + 1)
-            line = line + rest
-            if len(line) > MAX_MCP_BODY_BYTES:
-                raise ValueError(f"NDJSON line exceeded {MAX_MCP_BODY_BYTES} bytes cap")
-        stripped = line.strip()
-        if not stripped:
-            continue
-        if stripped.lower().startswith(b"content-length:") or (
-            b":" in stripped and stripped[:1].isalpha() and not stripped.startswith(b"{")
-        ):
-            headers: dict[str, str] = {}
-            hdr_count = 0
-            while stripped:
-                hdr_count += 1
-                if hdr_count > _MAX_MCP_HEADERS or len(stripped) > _MAX_MCP_HEADER_LINE:
-                    raise ValueError("Excessive MCP header count or size")
-                if b":" in stripped:
-                    k, v = stripped.split(b":", 1)
-                    headers[k.decode("ascii", errors="ignore").strip().lower()] = v.decode(
-                        "ascii", errors="ignore"
-                    ).strip()
-                line = stream.readline(_MAX_MCP_HEADER_LINE + 1)
-                if not line:
-                    return None, "content-length"
-                stripped = line.strip()
-            raw_len = headers.get("content-length", "")
-            length = int(raw_len)
-            if length <= 0 or length > MAX_MCP_BODY_BYTES:
-                raise ValueError(f"Content-Length out of bounds (1..{MAX_MCP_BODY_BYTES}): {length}")
-            body = stream.read(length)
-            if not body:
-                return None, "content-length"
-            return _decode_json_object(body), "content-length"
-        return _decode_json_object(stripped), "ndjson"
-
-
-def write_mcp_message(stream: BinaryIO, payload: dict[str, Any], mode: str = "ndjson") -> None:
-    """Write one JSON-RPC response using matching framing mode (``ndjson`` or ``content-length``)."""
-    encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    if mode == "content-length":
-        header = f"Content-Length: {len(encoded)}\r\n\r\n".encode("ascii")
-        stream.write(header + encoded)
-    else:
-        stream.write(encoded + b"\n")
-    stream.flush()
 
 
 def serve_stdio(
@@ -368,14 +274,16 @@ def serve_stdio(
     server = AstSlicerMcpServer(root=root)
     inp = in_stream or sys.stdin.buffer
     out = out_stream or sys.stdout.buffer
+    last_mode = "ndjson"
     while True:
         try:
             req, mode = read_mcp_message(inp)
+            last_mode = mode
         except (TypeError, ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             write_mcp_message(
                 out,
                 {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {exc}"}},
-                mode="ndjson",
+                mode=last_mode,
             )
             continue
         if req is None:

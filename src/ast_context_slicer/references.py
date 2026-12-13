@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from .discovery import iter_source_files
+from .discovery import iter_source_files, read_source_text
 
 
 @dataclass(frozen=True)
@@ -237,9 +237,9 @@ def find_references(
         if fp.suffix.lower() != ".py":
             continue
         try:
-            source = fp.read_text(encoding="utf-8", errors="replace")
+            source = read_source_text(fp)
             tree = ast.parse(source, filename=str(fp))
-        except (OSError, SyntaxError):
+        except (OSError, SyntaxError, ValueError):
             continue
         if base_root is not None:
             try:

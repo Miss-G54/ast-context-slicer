@@ -180,12 +180,12 @@ def _matches_decl_target(stripped: str, targets: tuple[str, ...]) -> bool:
     return False
 
 
-def _scan_braces(line: str) -> tuple[int, bool]:
-    """Return ``(net_delta, seen_open_brace)`` ignoring quotes, ``//``, and ``/* ... */``."""
+def _scan_braces_state(line: str, in_block_comment: bool = False) -> tuple[int, bool, bool, str]:
+    """Return ``(net_delta, seen_open_brace, end_in_block_comment, non_comment_code)``."""
     delta = 0
     seen_open = False
     quote: str | None = None
-    in_block_comment = False
+    code_chars: list[str] = []
     i = 0
     n = len(line)
     while i < n:
@@ -198,7 +198,9 @@ def _scan_braces(line: str) -> tuple[int, bool]:
             i += 1
             continue
         if quote:
+            code_chars.append(ch)
             if ch == "\\" and i + 1 < n:
+                code_chars.append(line[i + 1])
                 i += 2
                 continue
             if ch == quote:
@@ -213,6 +215,7 @@ def _scan_braces(line: str) -> tuple[int, bool]:
                 in_block_comment = True
                 i += 2
                 continue
+        code_chars.append(ch)
         if ch in ('"', "'", "`"):
             quote = ch
         elif ch == "{":
@@ -221,6 +224,12 @@ def _scan_braces(line: str) -> tuple[int, bool]:
         elif ch == "}":
             delta -= 1
         i += 1
+    return delta, seen_open, in_block_comment, "".join(code_chars)
+
+
+def _scan_braces(line: str) -> tuple[int, bool]:
+    """Return ``(net_delta, seen_open_brace)`` ignoring quotes, ``//``, and ``/* ... */``."""
+    delta, seen_open, _, _ = _scan_braces_state(line, False)
     return delta, seen_open
 
 
@@ -237,15 +246,16 @@ def _find_block_end_line(lines: Sequence[str], start_idx: int) -> int:
     """Return 1-based closing-brace line for a declaration starting at 0-based ``start_idx``."""
     depth = 0
     seen_open = False
+    in_block_comment = False
     for idx in range(start_idx, len(lines)):
         line = lines[idx]
-        stripped = line.strip()
+        delta, has_open, in_block_comment, code_part = _scan_braces_state(line, in_block_comment)
+        stripped = code_part.strip()
         if idx > start_idx and not seen_open:
-            if _is_comment_line(stripped):
+            if not stripped or _is_comment_line(stripped):
                 continue
             if _is_decl_line(stripped):
                 return start_idx + 1
-        delta, has_open = _scan_braces(line)
         if has_open:
             seen_open = True
         elif not seen_open and stripped.endswith(";"):
@@ -261,9 +271,11 @@ def extract_fallback_symbols(text: str) -> list[tuple[str, str, int, int]]:
     """Extract ``(kind, name, start_line, end_line)`` declarations from non-Python text."""
     lines = text.splitlines()
     found: list[tuple[str, str, int, int]] = []
+    in_block_comment = False
     for idx, line in enumerate(lines):
-        stripped = line.strip()
-        if _is_comment_line(stripped) or not _is_decl_line(stripped):
+        _, _, in_block_comment, code_part = _scan_braces_state(line, in_block_comment)
+        stripped = code_part.strip()
+        if not stripped or _is_comment_line(stripped) or not _is_decl_line(stripped):
             continue
         decl = _extract_decl_kind_and_name(stripped)
         if decl:
@@ -279,6 +291,8 @@ def slice_text_fallback(
     target: str | Sequence[str] | None = None,
 ) -> str:
     """Extract declarations, imports, and optional brace-scoped target blocks."""
+    if max_lines <= 0:
+        raise ValueError("max_lines must be a positive integer.")
     lines = text.splitlines()
     targets = _normalize_targets(target)
     if len(lines) <= max_lines and not targets:
@@ -289,12 +303,14 @@ def slice_text_fallback(
     pending_target_open = False
     target_depth = 0
     in_target_block = False
+    in_block_comment = False
 
     for idx, line in enumerate(lines, start=1):
-        stripped = line.strip()
+        delta, has_open, in_block_comment, code_part = _scan_braces_state(line, in_block_comment)
+        stripped = code_part.strip()
         if in_target_block:
             result.append((idx, line))
-            target_depth += _brace_delta(line)
+            target_depth += delta
             if target_depth <= 0:
                 in_target_block = False
                 target_depth = 0
@@ -302,7 +318,6 @@ def slice_text_fallback(
 
         if pending_target_open:
             result.append((idx, line))
-            delta, has_open = _scan_braces(line)
             if has_open:
                 pending_target_open = False
                 if delta > 0:
@@ -312,13 +327,12 @@ def slice_text_fallback(
                 pending_target_open = False
             continue
 
-        if _is_comment_line(stripped):
+        if not stripped or _is_comment_line(stripped):
             continue
 
         if _is_decl_line(stripped):
             result.append((idx, line))
             if _matches_decl_target(stripped, targets):
-                delta, has_open = _scan_braces(line)
                 if has_open:
                     if delta > 0:
                         in_target_block = True

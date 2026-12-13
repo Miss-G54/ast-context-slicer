@@ -66,6 +66,27 @@ BINARY_SUFFIXES = frozenset(
 )
 
 
+DEFAULT_MAX_FILE_BYTES = 16 * 1024 * 1024  # 16 MiB cap per source file
+
+
+def is_binary_file(path: Path, sample_bytes: int = 4096) -> bool:
+    """Return True when the file header contains NUL bytes (likely binary/non-text)."""
+    try:
+        with path.open("rb") as fh:
+            chunk = fh.read(sample_bytes)
+    except OSError:
+        return True
+    return b"\x00" in chunk
+
+
+def read_source_text(path: Path, *, max_bytes: int = DEFAULT_MAX_FILE_BYTES) -> str:
+    """Read UTF-8 source text safely (stripping UTF-8 BOM and enforcing a size cap)."""
+    size = path.stat().st_size
+    if size > max_bytes:
+        raise ValueError(f"File exceeds {max_bytes} bytes safety cap: {path}")
+    return path.read_text(encoding="utf-8-sig", errors="replace")
+
+
 def _matches_glob(path: Path, glob_pattern: str | None) -> bool:
     if not glob_pattern:
         return True
@@ -146,6 +167,13 @@ def iter_source_files(
                 except ValueError:
                     continue
                 if not resolved.is_file():
+                    continue
+                try:
+                    if resolved.stat().st_size > DEFAULT_MAX_FILE_BYTES:
+                        continue
+                except OSError:
+                    continue
+                if is_binary_file(resolved):
                     continue
                 if resolved not in seen:
                     seen.add(resolved)

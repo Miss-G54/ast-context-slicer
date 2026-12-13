@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+import os
 import re
 import subprocess
 from collections.abc import Sequence
@@ -34,16 +35,48 @@ def estimate_tokens(text: str) -> int:
     return (len(text) + 3) // 4
 
 
+_C_SIMPLE_ESCAPES = {
+    '"': ord('"'),
+    "\\": ord("\\"),
+    "t": ord("\t"),
+    "n": ord("\n"),
+    "r": ord("\r"),
+    "a": ord("\a"),
+    "b": ord("\b"),
+    "f": ord("\f"),
+    "v": ord("\v"),
+}
+
+
 def _unquote_diff_path(raw: str) -> str:
-    if raw.startswith('"') and raw.endswith('"') and len(raw) >= 2:
-        inner = raw[1:-1]
-        return (
-            inner.replace('\\"', '"')
-            .replace("\\\\", "\\")
-            .replace("\\t", "\t")
-            .replace("\\n", "\n")
-        )
-    return raw
+    if not (raw.startswith('"') and raw.endswith('"') and len(raw) >= 2):
+        return raw
+    inner = raw[1:-1]
+    buf = bytearray()
+    i = 0
+    n = len(inner)
+    while i < n:
+        ch = inner[i]
+        if ch == "\\" and i + 1 < n:
+            nxt = inner[i + 1]
+            if (
+                i + 3 < n
+                and nxt in "01234567"
+                and inner[i + 2] in "01234567"
+                and inner[i + 3] in "01234567"
+            ):
+                val = int(inner[i + 1 : i + 4], 8)
+                if val <= 255:
+                    buf.append(val)
+                    i += 4
+                    continue
+            if nxt in _C_SIMPLE_ESCAPES:
+                buf.append(_C_SIMPLE_ESCAPES[nxt])
+                i += 2
+                continue
+        buf.extend(ch.encode("utf-8"))
+        i += 1
+    return buf.decode("utf-8", errors="replace")
 
 
 def parse_unified_diff(diff_text: str) -> dict[str, list[tuple[int, int]]]:
@@ -128,12 +161,23 @@ def _validate_git_ref(ref: str) -> str:
     return cleaned
 
 
-def run_git_diff(root: str | Path = ".", ref: str | None = None, *, timeout: float = 30.0) -> str:
-    """Invoke `git diff -U0 --relative` without shell/ext-diff/textconv expansion."""
+def run_git_diff(
+    root: str | Path = ".",
+    ref: str | None = None,
+    *,
+    timeout: float = 30.0,
+    ceiling_dir: Path | None = None,
+) -> str:
+    """Invoke `git diff -U0 --relative` without shell/ext-diff/textconv/prefix drift."""
     base = Path(root).resolve()
     is_file = base.is_file()
     cwd = base.parent if is_file else base
     safe_ref = _validate_git_ref(ref) if ref is not None and ref != "" else None
+    env = (
+        {**os.environ, "GIT_CEILING_DIRECTORIES": str(ceiling_dir.resolve())}
+        if ceiling_dir is not None
+        else None
+    )
     cmd = [
         "git",
         "-C",
@@ -142,6 +186,12 @@ def run_git_diff(root: str | Path = ".", ref: str | None = None, *, timeout: flo
         "diff.external=",
         "-c",
         "core.fsmonitor=false",
+        "-c",
+        "diff.noprefix=false",
+        "-c",
+        "diff.mnemonicPrefix=false",
+        "-c",
+        "core.quotePath=false",
         "diff",
         "--no-ext-diff",
         "--no-textconv",
@@ -158,18 +208,21 @@ def run_git_diff(root: str | Path = ".", ref: str | None = None, *, timeout: flo
             text=True,
             check=False,
             timeout=timeout,
+            env=env,
         )
         if has_head.returncode == 0:
             cmd.append("HEAD")
     if is_file:
         cmd.extend(["--", base.name])
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=timeout)
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=timeout, env=env)
     if proc.returncode != 0:
         raise OSError(f"git diff failed: {proc.stderr.strip() or f'exit {proc.returncode}'}")
     return proc.stdout
 
 
 def _resolve_diff_candidate(rel: str, root_path: Path, is_file_root: bool) -> Path | None:
+    if not rel or "\x00" in rel:
+        return None
     scope_dir = root_path.parent if is_file_root else root_path
     direct = (scope_dir / rel).resolve()
     if (

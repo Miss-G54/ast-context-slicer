@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from .discovery import iter_source_files
+from .discovery import iter_source_files, read_source_text
 from .fallback import extract_fallback_symbols
 
 PYTHON_SUFFIXES = frozenset({".py", ".pyi", ".pyw"})
@@ -64,11 +64,11 @@ def extract_symbols(file_path: str) -> list[SymbolInfo]:
     path = Path(file_path)
     if not path.is_file():
         raise FileNotFoundError(f"File not found: {file_path}")
-    content = path.read_text(encoding="utf-8", errors="replace")
+    content = read_source_text(path)
     if path.suffix.lower() in PYTHON_SUFFIXES:
         try:
             tree = ast.parse(content)
-        except SyntaxError:
+        except (SyntaxError, ValueError):
             return []
         return _collect_python_symbols(tree.body, str(path))
     return [
@@ -104,8 +104,8 @@ def file_matches_any_target(file_path: Path, targets: tuple[str, ...]) -> bool:
             return True
     if file_path.suffix.lower() in PYTHON_SUFFIXES:
         try:
-            tree = ast.parse(file_path.read_text(encoding="utf-8", errors="replace"))
-        except SyntaxError:
+            tree = ast.parse(read_source_text(file_path))
+        except (OSError, SyntaxError, ValueError):
             return False
         for node in tree.body:
             if isinstance(node, ast.Assign) and any(
