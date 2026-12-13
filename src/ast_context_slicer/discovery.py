@@ -123,6 +123,7 @@ def iter_source_files(
         if not entry.is_dir():
             raise FileNotFoundError(f"Unsupported path: {raw}")
 
+        entry_root = entry.resolve()
         for root, dirnames, filenames in os.walk(entry):
             root_path = Path(root)
             dirnames[:] = sorted(
@@ -140,6 +141,12 @@ def iter_source_files(
                 if excludes and matches_exclude(candidate, excludes, base_dir=entry):
                     continue
                 resolved = candidate.resolve()
+                try:
+                    resolved.relative_to(entry_root)
+                except ValueError:
+                    continue
+                if not resolved.is_file():
+                    continue
                 if resolved not in seen:
                     seen.add(resolved)
                     collected.append(candidate)

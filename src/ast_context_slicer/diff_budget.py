@@ -117,26 +117,53 @@ def symbols_for_line_ranges(
     return chosen
 
 
-def run_git_diff(root: str | Path = ".", ref: str | None = None) -> str:
-    """Invoke `git diff -U0 --relative` without shell expansion and return raw unified diff."""
+def _validate_git_ref(ref: str) -> str:
+    cleaned = ref.strip()
+    if (
+        not cleaned
+        or cleaned.startswith("-")
+        or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in cleaned)
+    ):
+        raise ValueError(f"Invalid git ref: {ref!r}")
+    return cleaned
+
+
+def run_git_diff(root: str | Path = ".", ref: str | None = None, *, timeout: float = 30.0) -> str:
+    """Invoke `git diff -U0 --relative` without shell/ext-diff/textconv expansion."""
     base = Path(root).resolve()
     is_file = base.is_file()
     cwd = base.parent if is_file else base
-    cmd = ["git", "-C", str(cwd), "diff", "-U0", "--no-color", "--relative"]
-    if ref:
-        cmd.append(ref)
+    safe_ref = _validate_git_ref(ref) if ref is not None and ref != "" else None
+    cmd = [
+        "git",
+        "-C",
+        str(cwd),
+        "-c",
+        "diff.external=",
+        "-c",
+        "core.fsmonitor=false",
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "-U0",
+        "--no-color",
+        "--relative",
+    ]
+    if safe_ref is not None:
+        cmd.append(safe_ref)
     else:
         has_head = subprocess.run(
-            ["git", "-C", str(cwd), "rev-parse", "--verify", "HEAD"],
+            ["git", "-C", str(cwd), "-c", "core.fsmonitor=false", "rev-parse", "--verify", "HEAD"],
             capture_output=True,
             text=True,
             check=False,
+            timeout=timeout,
         )
         if has_head.returncode == 0:
             cmd.append("HEAD")
     if is_file:
         cmd.extend(["--", base.name])
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=timeout)
     if proc.returncode != 0:
         raise OSError(f"git diff failed: {proc.stderr.strip() or f'exit {proc.returncode}'}")
     return proc.stdout

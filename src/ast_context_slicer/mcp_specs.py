@@ -1,0 +1,190 @@
+"""JSON Schema tool definitions for the ``ast-context-slicer`` MCP server."""
+
+from __future__ import annotations
+
+from typing import Any
+
+TOOLS_SCHEMA: list[dict[str, Any]] = [
+    {
+        "name": "slice_context",
+        "description": (
+            "Slice one or more source files/directories into AST outlines, optionally expanding "
+            "requested symbols (and same-file helpers) within a deterministic token budget."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Relative or absolute paths within workspace root.",
+                },
+                "target": {"type": "array", "items": {"type": "string"}},
+                "with_deps": {"type": "boolean", "default": False},
+                "deps_depth": {"type": "integer", "default": 1},
+                "glob": {"type": "string"},
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "only_matching": {"type": "boolean", "default": False},
+                "line_numbers": {"type": "boolean", "default": True},
+                "max_tokens": {"type": "integer"},
+            },
+            "required": ["paths"],
+        },
+    },
+    {
+        "name": "list_symbols",
+        "description": (
+            "List extracted classes, functions, and methods with 1-based line spans across "
+            "Python and non-Python files; optionally filter by symbol substring/glob query."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "paths": {"type": "array", "items": {"type": "string"}},
+                "glob": {"type": "string"},
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "query": {"type": "string", "description": "Case-insensitive substring or glob filter."},
+            },
+            "required": ["paths"],
+        },
+    },
+    {
+        "name": "slice_git_diff",
+        "description": (
+            "Expand ONLY symbols touched by `git diff` relative to HEAD (or optional ref) "
+            "while keeping untouched sibling functions/methods collapsed to `...`."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "default": "."},
+                "ref": {"type": "string"},
+                "with_deps": {"type": "boolean", "default": False},
+                "deps_depth": {"type": "integer", "default": 1},
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "line_numbers": {"type": "boolean", "default": True},
+                "max_tokens": {"type": "integer"},
+            },
+        },
+    },
+    {
+        "name": "resolve_imports",
+        "description": (
+            "Slice a Python file together with locally imported project modules (relative or "
+            "absolute within workspace root), expanding only imported/referenced symbols."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string"},
+                "target": {"type": "array", "items": {"type": "string"}},
+                "imports_depth": {"type": "integer", "default": 1},
+                "with_deps": {"type": "boolean", "default": False},
+                "deps_depth": {"type": "integer", "default": 1},
+                "line_numbers": {"type": "boolean", "default": True},
+                "max_tokens": {"type": "integer"},
+            },
+            "required": ["file_path"],
+        },
+    },
+    {
+        "name": "find_callers",
+        "description": (
+            "Find AST-verified Python call sites (`foo(...)` and `obj.foo(...)`) for a symbol "
+            "or `Class.method` across workspace paths, returning file, line, and enclosing symbol."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "symbol": {"type": "string", "description": "Function/method name or `Class.method`."},
+                "paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Relative paths within workspace root (default ['.']).",
+                },
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "limit": {"type": "integer", "default": 200},
+            },
+            "required": ["symbol"],
+        },
+    },
+    {
+        "name": "find_callees",
+        "description": "Find AST-verified Python calls emitted inside a target function, Class.method, or Class.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "symbol": {"type": "string", "description": "Target function, `Class.method`, or `Class`."},
+                "paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Relative paths within workspace root (default ['.']).",
+                },
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "limit": {"type": "integer", "default": 200},
+            },
+            "required": ["symbol"],
+        },
+    },
+    {
+        "name": "find_subclasses",
+        "description": "Find Python classes inheriting directly from a given base class name across workspace paths.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "base_class": {"type": "string", "description": "Base class name (e.g. `BaseHandler` or `pkg.Base`)."},
+                "paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Relative paths within workspace root (default ['.']).",
+                },
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "limit": {"type": "integer", "default": 200},
+            },
+            "required": ["base_class"],
+        },
+    },
+    {
+        "name": "find_references",
+        "description": (
+            "Find AST-verified Python references (imports, decorators, bases, annotations, "
+            "calls, attributes, exceptions, and bare reads) for a symbol across workspace paths."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "symbol": {"type": "string", "description": "Symbol name or `obj.attr`."},
+                "paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Relative paths within workspace root (default ['.']).",
+                },
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "limit": {"type": "integer", "default": 200},
+            },
+            "required": ["symbol"],
+        },
+    },
+    {
+        "name": "find_impact",
+        "description": (
+            "Compute AST blast-radius report for a symbol (direct & transitive callers, references, "
+            "subclasses, affected files, and deterministic risk_level)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "symbol": {"type": "string", "description": "Target symbol or `Class.method`."},
+                "paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Relative paths within workspace root (default ['.']).",
+                },
+                "depth": {"type": "integer", "default": 2, "description": "Caller hop depth (1-3)."},
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "limit": {"type": "integer", "default": 200},
+            },
+            "required": ["symbol"],
+        },
+    },
+]
