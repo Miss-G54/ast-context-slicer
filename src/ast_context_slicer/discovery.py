@@ -119,6 +119,41 @@ def matches_exclude(
     return False
 
 
+def _is_virtualenv_dir(path: Path) -> bool:
+    """Detect Python/Conda virtual environments regardless of directory name (PEP 405)."""
+    try:
+        return (path / "pyvenv.cfg").is_file() or (path / "conda-meta").is_dir()
+    except OSError:
+        return False
+
+
+def _should_prune_dir(
+    dir_path: Path,
+    exclude_patterns: Sequence[str] | None,
+    *,
+    base_dir: Path | None = None,
+) -> bool:
+    """Return True when ``dir_path`` can be pruned before descending into its children."""
+    if not exclude_patterns:
+        return False
+    if matches_exclude(dir_path, exclude_patterns, base_dir=base_dir):
+        return True
+    dir_prefixes: list[str] = []
+    for pat in exclude_patterns:
+        clean = pat.strip().rstrip("/")
+        if clean.endswith("/**"):
+            prefix = clean[:-3].rstrip("/")
+        elif clean.endswith("/*"):
+            prefix = clean[:-2].rstrip("/")
+        else:
+            continue
+        if prefix:
+            dir_prefixes.append(prefix)
+    if not dir_prefixes:
+        return False
+    return matches_exclude(dir_path, dir_prefixes, base_dir=base_dir)
+
+
 def iter_source_files(
     paths: Sequence[str | Path],
     glob_pattern: str | None = None,
@@ -151,7 +186,8 @@ def iter_source_files(
                 d
                 for d in dirnames
                 if d not in DEFAULT_IGNORE_DIRS
-                and not (excludes and matches_exclude(root_path / d, excludes, base_dir=entry))
+                and not _is_virtualenv_dir(root_path / d)
+                and not (excludes and _should_prune_dir(root_path / d, excludes, base_dir=entry))
             )
             for fname in sorted(filenames):
                 candidate = root_path / fname

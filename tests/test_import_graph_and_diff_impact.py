@@ -373,3 +373,31 @@ def test_diff_impact_module_constant_and_direct_path_cli(tmp_path: Path, capsys)
     assert "pricing.py::DEFAULT_RATE" in out
     assert "tests/test_pricing.py" in out
 
+
+def test_discovery_skips_pep405_custom_virtualenvs_and_prunes_glob_dirs(tmp_path: Path) -> None:
+    from ast_context_slicer.discovery import _should_prune_dir, iter_source_files
+
+    (tmp_path / "app.py").write_text("X = 1\n", encoding="utf-8")
+    custom_venv = tmp_path / "custom_tts_venv"
+    (custom_venv / "lib" / "site-packages").mkdir(parents=True)
+    (custom_venv / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+    (custom_venv / "lib" / "site-packages" / "dep.py").write_text("Y = 2\n", encoding="utf-8")
+
+    ws = tmp_path / "workspaces" / "proj"
+    ws.mkdir(parents=True)
+    (ws / "junk.py").write_text("Z = 3\n", encoding="utf-8")
+
+    # Custom PEP 405 virtualenv is skipped automatically even without -x
+    files = iter_source_files([tmp_path], glob_pattern="*.py")
+    rels = [p.relative_to(tmp_path).as_posix() for p in files]
+    assert rels == ["app.py", "workspaces/proj/junk.py"]
+
+    # Trailing `/*` or `/**` prunes the directory itself before descending
+    assert _should_prune_dir(tmp_path / "workspaces", ("workspaces/*",), base_dir=tmp_path) is True
+    assert _should_prune_dir(tmp_path / "workspaces", ("workspaces/**",), base_dir=tmp_path) is True
+    assert _should_prune_dir(tmp_path / "workspaces", ("workspaces/*.py",), base_dir=tmp_path) is False
+
+    pruned = iter_source_files([tmp_path], glob_pattern="*.py", exclude_patterns=["workspaces/*"])
+    assert [p.relative_to(tmp_path).as_posix() for p in pruned] == ["app.py"]
+
+
