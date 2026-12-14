@@ -187,4 +187,44 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
             "required": ["symbol"],
         },
     },
+    {
+        "name": "analyze_import_graph",
+        "description": (
+            "Build local Python module import graph, distinguishing runtime circular imports "
+            "from TYPE_CHECKING/lazy guarded cycles, plus fan-in/fan-out coupling hubs and orphans."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Relative paths within workspace root (default ['.']).",
+                },
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "cycles_only": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Return compact cycle summary only (omitting full edges/modules).",
+                },
+            },
+        },
+    },
+    {
+        "name": "analyze_diff_impact",
+        "description": (
+            "Compute combined AST blast-radius for all Python symbols modified in `git diff`, "
+            "listing untouched affected files, recommended tests, and overall risk_level."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "default": "."},
+                "ref": {"type": "string", "description": "Optional git ref/range (e.g. 'main...HEAD')."},
+                "depth": {"type": "integer", "default": 2, "description": "Caller hop depth (1-3)."},
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "limit": {"type": "integer", "default": 200},
+            },
+        },
+    },
 ]

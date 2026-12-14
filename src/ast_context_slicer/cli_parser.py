@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 
-from . import __version__
+from ._version import __version__
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -148,7 +148,30 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=2,
         metavar="N",
-        help="Transitive caller hop depth for --impact (1-3, default: 2)",
+        help="Transitive caller hop depth for --impact / --diff-impact (1-3, default: 2)",
+    )
+    parser.add_argument(
+        "--import-graph",
+        action="store_true",
+        help="Analyze local Python module import graph, circular imports, hubs, and orphans",
+    )
+    parser.add_argument(
+        "--cycles-only",
+        action="store_true",
+        help="Show only detected circular imports (implies --import-graph)",
+    )
+    parser.add_argument(
+        "--fail-on-cycles",
+        action="store_true",
+        help="Exit with code 2 if runtime circular imports are detected (implies --import-graph)",
+    )
+    parser.add_argument(
+        "--diff-impact",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="REF",
+        help="Compute AST blast-radius for symbols touched by git diff (or --diff-stdin)",
     )
     parser.add_argument(
         "--only-matching",

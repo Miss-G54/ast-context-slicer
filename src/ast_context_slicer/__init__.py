@@ -1,7 +1,6 @@
 """AST Context Slicer package."""
 
-__version__ = "0.10.0"
-
+from ._version import __version__
 from .callees import (
     CalleeHit,
     SubclassHit,
@@ -27,9 +26,29 @@ from .diff_budget import (
     slice_from_diff,
     symbols_for_line_ranges,
 )
+from .diff_impact import (
+    ChangedSymbolImpact,
+    DiffImpactReport,
+    analyze_diff_impact,
+    format_diff_impact_text,
+)
 from .discovery import iter_source_files, matches_exclude
 from .fallback import slice_text_fallback
+from .impact import (
+    ImpactReport,
+    TransitiveCallerHit,
+    analyze_impact,
+    format_impact_text,
+)
+from .import_graph import (
+    ImportEdge,
+    ImportGraphReport,
+    ModuleMetrics,
+    analyze_import_graph,
+    format_import_graph_text,
+)
 from .mcp_server import AstSlicerMcpServer, serve_stdio
+from .references import ReferenceHit, find_references, format_references_text
 from .slicer import (
     OutlineTransformer,
     SliceResult,
@@ -47,12 +66,23 @@ __all__ = [
     "BudgetPack",
     "CalleeHit",
     "CallerHit",
+    "ChangedSymbolImpact",
+    "DiffImpactReport",
+    "ImpactReport",
     "ImportBinding",
+    "ImportEdge",
+    "ImportGraphReport",
+    "ModuleMetrics",
     "OutlineTransformer",
+    "ReferenceHit",
     "SliceResult",
     "SubclassHit",
     "SymbolInfo",
+    "TransitiveCallerHit",
     "__version__",
+    "analyze_diff_impact",
+    "analyze_impact",
+    "analyze_import_graph",
     "discover_project_roots",
     "estimate_tokens",
     "extract_import_bindings",
@@ -60,9 +90,14 @@ __all__ = [
     "extract_symbols_from_paths",
     "find_callees",
     "find_callers",
+    "find_references",
     "find_subclasses",
     "format_callees_text",
     "format_callers_text",
+    "format_diff_impact_text",
+    "format_impact_text",
+    "format_import_graph_text",
+    "format_references_text",
     "format_subclasses_text",
     "iter_source_files",
     "matches_exclude",

@@ -163,6 +163,8 @@ def test_mcp_server_tools_and_security_jail(tmp_path: Path) -> None:
         "find_subclasses",
         "find_references",
         "find_impact",
+        "analyze_import_graph",
+        "analyze_diff_impact",
     }
 
     # 1. slice_context with exclude & max_tokens

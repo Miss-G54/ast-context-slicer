@@ -17,12 +17,14 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from . import __version__
+from ._version import __version__
 from .callees import find_callees, find_subclasses
 from .callers import find_callers
 from .cross_deps import slice_with_cross_imports
 from .diff_budget import pack_results_to_budget, run_git_diff, slice_from_diff
+from .diff_impact import analyze_diff_impact
 from .impact import analyze_impact
+from .import_graph import analyze_import_graph
 from .mcp_protocol import (
     MAX_MCP_BODY_BYTES,
     PROTOCOL_VERSION,
@@ -191,6 +193,39 @@ class AstSlicerMcpServer:
                 root=self.root,
                 exclude=parse_str_list(args, "exclude") or None,
                 depth=depth,
+                limit=limit,
+            )
+            return json.dumps(rep.to_dict(), ensure_ascii=False, indent=2)
+
+        if name == "analyze_import_graph":
+            raw_paths = parse_str_list(args, "paths") or ["."]
+            jailed = [safe_resolve_path(p, self.root) for p in raw_paths]
+            cycles_only = parse_bool(args, "cycles_only", False)
+            rep = analyze_import_graph(
+                jailed,
+                root=self.root,
+                exclude=parse_str_list(args, "exclude") or None,
+            )
+            return json.dumps(rep.to_dict(cycles_only=cycles_only), ensure_ascii=False, indent=2)
+
+        if name == "analyze_diff_impact":
+            target_root = safe_resolve_path(parse_str(args, "path", ".") or ".", self.root)
+            ref = parse_str(args, "ref").strip() or None
+            if ref and ref.startswith("-"):
+                raise ValueError("git ref must not start with '-'")
+            depth = parse_int(args, "depth", 2, min_val=1, max_val=3) or 2
+            limit = parse_int(args, "limit", 200, min_val=1, max_val=1000) or 200
+            diff_text = run_git_diff(
+                root=target_root,
+                ref=ref,
+                ceiling_dir=self.root.parent,
+            )
+            rep = analyze_diff_impact(
+                diff_text,
+                root=target_root,
+                search_paths=[self.root],
+                depth=depth,
+                exclude=parse_str_list(args, "exclude") or None,
                 limit=limit,
             )
             return json.dumps(rep.to_dict(), ensure_ascii=False, indent=2)

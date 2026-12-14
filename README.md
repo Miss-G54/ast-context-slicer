@@ -13,7 +13,9 @@ Instead of loading hundreds of lines of boilerplate into context, `ast-context-s
 - full source bodies for one or more requested symbols (`-t func`, `-t ClassName`, `-t ClassName.method`, plus `--only-matching` across directories),
 - **same-file dependency expansion** (`--with-deps`, `--deps-depth N`) — walks Python AST references from targeted or diff-touched symbols to automatically expand local helper functions, `self.`/`cls.` methods, classes, and oversized constant tables (cycle-safe, respects shadowed local parameters),
 - **cross-file Python import resolution** (`--resolve-imports`, `--imports-depth N`) — resolves local relative and project-root Python imports (never crawling stdlib or site-packages), expanding *only* the imported/referenced symbols across dependent modules (cycle-safe, works with `--max-tokens` and `--manifest`),
-- **zero-dependency read-only stdio MCP server** (`ast-slice --mcp --root /path/to/repo` or `ast-slice-mcp --root /path/to/repo`) — exposes `slice_context`, `list_symbols`, `slice_git_diff`, and `resolve_imports` over JSON-RPC 2.0 (`Content-Length` + NDJSON auto-detect), strictly jailed to `--root` against path traversal,
+- **zero-dependency read-only stdio MCP server** (`ast-slice --mcp --root /path/to/repo` or `ast-slice-mcp --root /path/to/repo`) — exposes 11 code-intelligence tools (`slice_context`, `list_symbols`, `slice_git_diff`, `resolve_imports`, `find_callers`, `find_callees`, `find_subclasses`, `find_references`, `find_impact`, `analyze_import_graph`, `analyze_diff_impact`) over JSON-RPC 2.0 (`Content-Length` + NDJSON auto-detect), strictly jailed to `--root` against path traversal,
+- **local import graph & circular-import detector** (`--import-graph`, `--cycles-only`, `--fail-on-cycles`) — builds the local Python module dependency graph via iterative Tarjan SCC + canonical elementary cycles, separating true **runtime** circular imports (`ImportError` risk) from `if TYPE_CHECKING:` and lazy function-body imports, plus fan-in/fan-out instability (`I = Ce / (Ca + Ce)`), top hubs, and orphan modules,
+- **diff-aware AST blast-radius** (`--diff-impact [REF]` / `--diff-stdin --diff-impact`) — identifies every Python symbol modified in a `git diff` and computes the combined caller/reference/subclass blast radius across untouched files, recommended test targets, and deterministic `risk_level`,
 - **exclude glob filtering** (`-x` / `--exclude GLOB`, repeatable) — skips generated code, fixtures, or noisy subtrees (`-x "*_pb2.py" -x "tests/*"`) across slicing, `--symbols`, and `--git-diff`,
 - **diff-aware context slicing** (`--git-diff [REF]` / `--diff-stdin`) — parses unified diff hunks (supporting repo roots, subdirectories `ast-slice src/ --git-diff`, single files `ast-slice src/app.py --git-diff`, and quoted paths) and expands *only* the innermost modified functions/methods (Python AST + brace-tracked non-Python `.rs`/`.kt`/`.go`/`.ts`/`.c`/`.cpp`/`.sh`) while keeping sibling methods collapsed to `...`,
 - **deterministic token-budget packing** (`--max-tokens N`, `chars/4` estimator) — packs priority slices to fit a strict token budget with graceful line-boundary truncation and an explicit manifest of omitted files,
@@ -63,6 +65,18 @@ ast-slice --git-diff -n
 ast-slice . --git-diff main...HEAD --max-tokens 4000
 git diff -U0 | ast-slice . --diff-stdin --json
 
+# Compute PR / git-diff blast radius across untouched files & recommended tests
+ast-slice --diff-impact --json src/
+git diff -U0 | ast-slice --diff-stdin --diff-impact .
+
+# Audit local Python import graph, circular imports (CI gate exits 2 on runtime cycles), hubs & orphans
+ast-slice --import-graph src/
+ast-slice --import-graph --cycles-only --fail-on-cycles src/
+
+# Symbol references and blast-radius impact analysis
+ast-slice --references MyClass src/
+ast-slice --impact compute_tax --impact-depth 2 --json src/
+
 # Fit directory outline into a strict token budget (plain footer or JSON manifest)
 ast-slice src/ --max-tokens 2500 --json
 
@@ -97,6 +111,10 @@ Available read-only MCP tools:
 - `find_callers` — reverse AST call-graph lookup (`--callers SYMBOL`).
 - `find_callees` — forward AST call lookup emitted inside a function, `Class.method`, or `Class` (`--callees SYMBOL`).
 - `find_subclasses` — AST inheritance lookup finding direct subclasses (`--subclasses BASE_CLASS`).
+- `find_references` — AST reference finder covering imports, decorators, bases, annotations, calls, attributes, exceptions, and bare reads (`--references SYMBOL`).
+- `find_impact` — symbol blast-radius report with direct/transitive callers, references, subclasses, affected files, and `risk_level` (`--impact SYMBOL`).
+- `analyze_import_graph` — local Python import graph, `TYPE_CHECKING`/lazy-aware circular-import detector, coupling hubs, and orphan modules (`--import-graph`).
+- `analyze_diff_impact` — combined AST blast-radius report for all Python symbols touched by `git diff`, untouched affected files, and recommended tests (`--diff-impact`).
 
 ## Python API
 
