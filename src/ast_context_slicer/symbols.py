@@ -73,7 +73,7 @@ def extract_symbols(file_path: str) -> list[SymbolInfo]:
         return _collect_python_symbols(tree.body, str(path))
     return [
         SymbolInfo(str(path), kind, name, start, end)
-        for kind, name, start, end in extract_fallback_symbols(content)
+        for kind, name, start, end in extract_fallback_symbols(content, suffix=path.suffix.lower())
     ]
 
 

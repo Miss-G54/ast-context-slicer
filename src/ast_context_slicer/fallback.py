@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
+from .lang_profiles import LexState, detect_lang, extract_lang_decl, scan_line_state
+
 _OUTLINE_PREFIXES = (
     "export ",
     "async function ",
@@ -24,6 +26,12 @@ _OUTLINE_PREFIXES = (
     "async def ",
     "pub(crate) ",
     "pub(super) ",
+    "pub const fn ",
+    "const fn ",
+    "pub type ",
+    "pub mod ",
+    "mod ",
+    "macro_rules! ",
     "pub async fn ",
     "pub unsafe fn ",
     "pub fn ",
@@ -35,7 +43,13 @@ _OUTLINE_PREFIXES = (
     "pub enum ",
     "pub trait ",
     "trait ",
-    "impl ",
+    "impl",
+    "record ",
+    "sealed ",
+    "partial ",
+    "readonly ",
+    "delegate ",
+    "event ",
     "func ",
     "suspend fun ",
     "fun ",
@@ -135,7 +149,10 @@ def _extract_c_func(stripped: str) -> tuple[str, str] | None:
     return "func", name
 
 
-def _extract_decl_kind_and_name(stripped: str) -> tuple[str, str] | None:
+def _extract_decl_kind_and_name(stripped: str, lang: str = "generic") -> tuple[str, str] | None:
+    lang_hit = extract_lang_decl(stripped, lang)
+    if lang_hit is not None:
+        return lang_hit
     go_match = _GO_RECEIVER_RE.search(stripped)
     if go_match:
         return "func", go_match.group(1)
@@ -154,9 +171,11 @@ def _extract_decl_kind_and_name(stripped: str) -> tuple[str, str] | None:
 _SHELL_EXPORT_RE = re.compile(r"^export\s+[A-Za-z_][A-Za-z0-9_]*=")
 
 
-def _is_decl_line(stripped: str) -> bool:
+def _is_decl_line(stripped: str, lang: str = "generic") -> bool:
     if _SHELL_EXPORT_RE.match(stripped):
         return False
+    if lang != "generic" and extract_lang_decl(stripped, lang) is not None:
+        return True
     if stripped.startswith(_OUTLINE_PREFIXES):
         return True
     if _SHELL_FUNC_RE.match(stripped) or _SHELL_KW_FUNC_RE.match(stripped):
@@ -164,10 +183,10 @@ def _is_decl_line(stripped: str) -> bool:
     return _extract_c_func(stripped) is not None
 
 
-def _matches_decl_target(stripped: str, targets: tuple[str, ...]) -> bool:
+def _matches_decl_target(stripped: str, targets: tuple[str, ...], lang: str = "generic") -> bool:
     if not targets:
         return False
-    extracted = _extract_decl_kind_and_name(stripped)
+    extracted = _extract_decl_kind_and_name(stripped, lang=lang)
     if extracted:
         ename = extracted[1]
         eleaf = ename.rsplit("::", 1)[-1]
@@ -242,19 +261,19 @@ def _has_unquoted_brace(line: str) -> bool:
     return _scan_braces(line)[1]
 
 
-def _find_block_end_line(lines: Sequence[str], start_idx: int) -> int:
+def _find_block_end_line(lines: Sequence[str], start_idx: int, lang: str = "generic") -> int:
     """Return 1-based closing-brace line for a declaration starting at 0-based ``start_idx``."""
     depth = 0
     seen_open = False
-    in_block_comment = False
+    lex_state = LexState()
     for idx in range(start_idx, len(lines)):
         line = lines[idx]
-        delta, has_open, in_block_comment, code_part = _scan_braces_state(line, in_block_comment)
+        delta, has_open, lex_state, code_part = scan_line_state(line, lex_state, lang=lang)
         stripped = code_part.strip()
         if idx > start_idx and not seen_open:
             if not stripped or _is_comment_line(stripped):
                 continue
-            if _is_decl_line(stripped):
+            if _is_decl_line(stripped, lang=lang):
                 return start_idx + 1
         if has_open:
             seen_open = True
@@ -267,19 +286,20 @@ def _find_block_end_line(lines: Sequence[str], start_idx: int) -> int:
     return start_idx + 1
 
 
-def extract_fallback_symbols(text: str) -> list[tuple[str, str, int, int]]:
+def extract_fallback_symbols(text: str, suffix: str = "") -> list[tuple[str, str, int, int]]:
     """Extract ``(kind, name, start_line, end_line)`` declarations from non-Python text."""
+    lang = detect_lang(suffix)
     lines = text.splitlines()
     found: list[tuple[str, str, int, int]] = []
-    in_block_comment = False
+    lex_state = LexState()
     for idx, line in enumerate(lines):
-        _, _, in_block_comment, code_part = _scan_braces_state(line, in_block_comment)
+        _, _, lex_state, code_part = scan_line_state(line, lex_state, lang=lang)
         stripped = code_part.strip()
-        if not stripped or _is_comment_line(stripped) or not _is_decl_line(stripped):
+        if not stripped or _is_comment_line(stripped) or not _is_decl_line(stripped, lang=lang):
             continue
-        decl = _extract_decl_kind_and_name(stripped)
+        decl = _extract_decl_kind_and_name(stripped, lang=lang)
         if decl:
-            end_line = _find_block_end_line(lines, idx)
+            end_line = _find_block_end_line(lines, idx, lang=lang)
             found.append((decl[0], decl[1], idx + 1, end_line))
     return found
 
@@ -289,10 +309,12 @@ def slice_text_fallback(
     max_lines: int = 100,
     line_numbers: bool = False,
     target: str | Sequence[str] | None = None,
+    suffix: str = "",
 ) -> str:
     """Extract declarations, imports, and optional brace-scoped target blocks."""
     if max_lines <= 0:
         raise ValueError("max_lines must be a positive integer.")
+    lang = detect_lang(suffix)
     lines = text.splitlines()
     targets = _normalize_targets(target)
     if len(lines) <= max_lines and not targets:
@@ -303,10 +325,11 @@ def slice_text_fallback(
     pending_target_open = False
     target_depth = 0
     in_target_block = False
-    in_block_comment = False
+    in_go_import_block = False
+    lex_state = LexState()
 
     for idx, line in enumerate(lines, start=1):
-        delta, has_open, in_block_comment, code_part = _scan_braces_state(line, in_block_comment)
+        delta, has_open, lex_state, code_part = scan_line_state(line, lex_state, lang=lang)
         stripped = code_part.strip()
         if in_target_block:
             result.append((idx, line))
@@ -327,12 +350,19 @@ def slice_text_fallback(
                 pending_target_open = False
             continue
 
+        if in_go_import_block:
+            if len(result) < max_lines:
+                result.append((idx, line))
+            if stripped.startswith(")"):
+                in_go_import_block = False
+            continue
+
         if not stripped or _is_comment_line(stripped):
             continue
 
-        if _is_decl_line(stripped):
+        if _is_decl_line(stripped, lang=lang):
             result.append((idx, line))
-            if _matches_decl_target(stripped, targets):
+            if _matches_decl_target(stripped, targets, lang=lang):
                 if has_open:
                     if delta > 0:
                         in_target_block = True
@@ -347,6 +377,8 @@ def slice_text_fallback(
             in_outline_block = False
         elif len(result) < max_lines and stripped.startswith(_IMPORT_PREFIXES):
             result.append((idx, line))
+            if lang == "go" and stripped.startswith("import (") and ")" not in stripped:
+                in_go_import_block = True
 
     if not result:
         head = format_numbered_lines(list(enumerate(lines[:max_lines], start=1)), line_numbers)

@@ -279,6 +279,7 @@ def slice_path(
             max_lines=max_lines,
             line_numbers=line_numbers,
             target=target,
+            suffix=path.suffix.lower(),
         )
 
     orig_lines = len(content.splitlines())
