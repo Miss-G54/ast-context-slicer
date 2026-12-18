@@ -89,7 +89,7 @@ def _generate_corpus(root: Path) -> list[tuple[str, Path, str]]:
     ts_p = root / "telemetry.ts"
     ts_p.write_text("".join(ts_lines), encoding="utf-8")
 
-    cs_lines = ["using System;\nusing System.Collections.Generic;\n\nnamespace GemiTins.Core.Runtime;\n\n", "public sealed record JobSpec(string Id, int Priority);\n\n", "public partial class Scheduler {\n"]
+    cs_lines = ["using System;\nusing System.Collections.Generic;\n\nnamespace Acme.Core.Runtime;\n\n", "public sealed record JobSpec(string Id, int Priority);\n\n", "public partial class Scheduler {\n"]
     for i in range(15):
         cs_lines.append(
             f"    public int DispatchJob{i}(JobSpec spec) {{\n"

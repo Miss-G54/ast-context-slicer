@@ -102,7 +102,7 @@ export class Service {
 def test_csharp_records_file_scoped_namespace_and_verbatim_strings() -> None:
     cs_src = """using System;
 
-namespace GemiTins.Tools.Engine;
+namespace Acme.Tools.Engine;
 
 public sealed record AuditEntry(string Id, int Code);
 
@@ -118,7 +118,7 @@ public partial class Auditor {
 }
 """
     syms = {name for _, name, _, _ in extract_fallback_symbols(cs_src, suffix=".cs")}
-    assert {"GemiTins.Tools.Engine", "AuditEntry", "Auditor", "OnFlush", "Format", "Count"} <= syms
+    assert {"Acme.Tools.Engine", "AuditEntry", "Auditor", "OnFlush", "Format", "Count"} <= syms
 
 
 def test_token_benchmark_proves_multi_x_savings() -> None:
