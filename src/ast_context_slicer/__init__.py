@@ -16,6 +16,12 @@ from .cross_deps import (
     extract_import_bindings,
     slice_with_cross_imports,
 )
+from .dead_code import (
+    DeadCodeReport,
+    DeadSymbol,
+    find_dead_symbols,
+    format_dead_code_text,
+)
 from .deps import resolve_python_deps, resolve_python_target_deps
 from .diff_budget import (
     BudgetPack,
@@ -67,6 +73,8 @@ __all__ = [
     "CalleeHit",
     "CallerHit",
     "ChangedSymbolImpact",
+    "DeadCodeReport",
+    "DeadSymbol",
     "DiffImpactReport",
     "ImpactReport",
     "ImportBinding",
@@ -90,10 +98,12 @@ __all__ = [
     "extract_symbols_from_paths",
     "find_callees",
     "find_callers",
+    "find_dead_symbols",
     "find_references",
     "find_subclasses",
     "format_callees_text",
     "format_callers_text",
+    "format_dead_code_text",
     "format_diff_impact_text",
     "format_impact_text",
     "format_import_graph_text",

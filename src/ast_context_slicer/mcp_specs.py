@@ -227,4 +227,32 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "find_dead_symbols",
+        "description": (
+            "Detect unreferenced Python functions, classes, and private methods across workspace "
+            "paths (respecting __all__, pyproject scripts, pytest tests, and framework decorators), "
+            "returning JSON or SARIF 2.1.0."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Relative paths within workspace root (default ['.']).",
+                },
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "include_exports": {"type": "boolean", "default": False},
+                "include_methods": {"type": "boolean", "default": False},
+                "min_confidence": {
+                    "type": "string",
+                    "enum": ["medium", "high"],
+                    "default": "medium",
+                },
+                "format": {"type": "string", "enum": ["json", "sarif"], "default": "json"},
+                "limit": {"type": "integer", "default": 200},
+            },
+        },
+    },
 ]

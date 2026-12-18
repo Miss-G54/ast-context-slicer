@@ -153,15 +153,20 @@ def _extract_decl_kind_and_name(stripped: str, lang: str = "generic") -> tuple[s
     lang_hit = extract_lang_decl(stripped, lang)
     if lang_hit is not None:
         return lang_hit
+    if lang == "cpp":
+        c_hit = _extract_c_func(stripped)
+        if c_hit is not None:
+            return c_hit
     go_match = _GO_RECEIVER_RE.search(stripped)
     if go_match:
         return "func", go_match.group(1)
-    sh_kw = _SHELL_KW_FUNC_RE.match(stripped)
-    if sh_kw and sh_kw.group(1) not in _NON_DECL_KEYWORDS:
-        return "function", sh_kw.group(1)
-    sh_match = _SHELL_FUNC_RE.match(stripped)
-    if sh_match and sh_match.group(1) not in _NON_DECL_KEYWORDS:
-        return "function", sh_match.group(1)
+    if lang == "generic":
+        sh_kw = _SHELL_KW_FUNC_RE.match(stripped)
+        if sh_kw and sh_kw.group(1) not in _NON_DECL_KEYWORDS:
+            return "function", sh_kw.group(1)
+        sh_match = _SHELL_FUNC_RE.match(stripped)
+        if sh_match and sh_match.group(1) not in _NON_DECL_KEYWORDS:
+            return "function", sh_match.group(1)
     match = _DECL_NAME_RE.search(stripped)
     if match:
         return match.group(1), match.group(2)
@@ -178,7 +183,7 @@ def _is_decl_line(stripped: str, lang: str = "generic") -> bool:
         return True
     if stripped.startswith(_OUTLINE_PREFIXES):
         return True
-    if _SHELL_FUNC_RE.match(stripped) or _SHELL_KW_FUNC_RE.match(stripped):
+    if lang == "generic" and (_SHELL_FUNC_RE.match(stripped) or _SHELL_KW_FUNC_RE.match(stripped)):
         return True
     return _extract_c_func(stripped) is not None
 
@@ -197,68 +202,6 @@ def _matches_decl_target(stripped: str, targets: tuple[str, ...], lang: str = "g
         if re.search(rf"(?<![A-Za-z0-9_]){re.escape(leaf)}(?![A-Za-z0-9_])", stripped):
             return True
     return False
-
-
-def _scan_braces_state(line: str, in_block_comment: bool = False) -> tuple[int, bool, bool, str]:
-    """Return ``(net_delta, seen_open_brace, end_in_block_comment, non_comment_code)``."""
-    delta = 0
-    seen_open = False
-    quote: str | None = None
-    code_chars: list[str] = []
-    i = 0
-    n = len(line)
-    while i < n:
-        ch = line[i]
-        if in_block_comment:
-            if ch == "*" and i + 1 < n and line[i + 1] == "/":
-                in_block_comment = False
-                i += 2
-                continue
-            i += 1
-            continue
-        if quote:
-            code_chars.append(ch)
-            if ch == "\\" and i + 1 < n:
-                code_chars.append(line[i + 1])
-                i += 2
-                continue
-            if ch == quote:
-                quote = None
-            i += 1
-            continue
-        if ch == "/" and i + 1 < n:
-            nxt = line[i + 1]
-            if nxt == "/":
-                break
-            if nxt == "*":
-                in_block_comment = True
-                i += 2
-                continue
-        code_chars.append(ch)
-        if ch in ('"', "'", "`"):
-            quote = ch
-        elif ch == "{":
-            delta += 1
-            seen_open = True
-        elif ch == "}":
-            delta -= 1
-        i += 1
-    return delta, seen_open, in_block_comment, "".join(code_chars)
-
-
-def _scan_braces(line: str) -> tuple[int, bool]:
-    """Return ``(net_delta, seen_open_brace)`` ignoring quotes, ``//``, and ``/* ... */``."""
-    delta, seen_open, _, _ = _scan_braces_state(line, False)
-    return delta, seen_open
-
-
-def _brace_delta(line: str) -> int:
-    """Return net ``{`` minus ``}`` count outside quoted strings and comments."""
-    return _scan_braces(line)[0]
-
-
-def _has_unquoted_brace(line: str) -> bool:
-    return _scan_braces(line)[1]
 
 
 def _find_block_end_line(lines: Sequence[str], start_idx: int, lang: str = "generic") -> int:

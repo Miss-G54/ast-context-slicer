@@ -21,6 +21,7 @@ from ._version import __version__
 from .callees import find_callees, find_subclasses
 from .callers import find_callers
 from .cross_deps import slice_with_cross_imports
+from .dead_code import find_dead_symbols
 from .diff_budget import pack_results_to_budget, run_git_diff, slice_from_diff
 from .diff_impact import analyze_diff_impact
 from .impact import analyze_impact
@@ -229,6 +230,26 @@ class AstSlicerMcpServer:
                 limit=limit,
             )
             return json.dumps(rep.to_dict(), ensure_ascii=False, indent=2)
+
+        if name == "find_dead_symbols":
+            raw_paths = parse_str_list(args, "paths") or ["."]
+            jailed = [safe_resolve_path(p, self.root) for p in raw_paths]
+            min_conf = parse_str(args, "min_confidence", "medium").strip().lower() or "medium"
+            out_fmt = parse_str(args, "format", "json").strip().lower() or "json"
+            if out_fmt not in ("json", "sarif"):
+                raise ValueError("format must be 'json' or 'sarif'")
+            limit = parse_int(args, "limit", 200, min_val=1, max_val=1000) or 200
+            rep = find_dead_symbols(
+                jailed,
+                root=self.root,
+                exclude=parse_str_list(args, "exclude") or None,
+                include_exports=parse_bool(args, "include_exports", False),
+                include_methods=parse_bool(args, "include_methods", False),
+                min_confidence=min_conf,
+                limit=limit,
+            )
+            payload = rep.to_sarif() if out_fmt == "sarif" else rep.to_dict()
+            return json.dumps(payload, ensure_ascii=False, indent=2)
 
         raise ValueError(f"Unknown tool: {name}")
 

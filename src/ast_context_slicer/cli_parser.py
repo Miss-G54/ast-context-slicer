@@ -166,6 +166,37 @@ def build_parser() -> argparse.ArgumentParser:
         help="Exit with code 2 if runtime circular imports are detected (implies --import-graph)",
     )
     parser.add_argument(
+        "--dead-code",
+        action="store_true",
+        help="Detect unreferenced Python functions, classes, and private methods across paths",
+    )
+    parser.add_argument(
+        "--include-exports",
+        action="store_true",
+        help="Include __all__ / pyproject entrypoint symbols when running --dead-code",
+    )
+    parser.add_argument(
+        "--include-methods",
+        action="store_true",
+        help="Include public class methods (in addition to private _methods) in --dead-code",
+    )
+    parser.add_argument(
+        "--dead-confidence",
+        choices=("medium", "high"),
+        default="medium",
+        help="Minimum confidence threshold for --dead-code findings (default: medium)",
+    )
+    parser.add_argument(
+        "--sarif",
+        action="store_true",
+        help="Emit SARIF 2.1.0 JSON report (supported with --dead-code)",
+    )
+    parser.add_argument(
+        "--fail-on-dead",
+        action="store_true",
+        help="Exit with code 2 if unused symbols are detected (implies --dead-code)",
+    )
+    parser.add_argument(
         "--diff-impact",
         nargs="?",
         const="",

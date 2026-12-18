@@ -13,6 +13,7 @@ from .callees import find_callees, find_subclasses, format_callees_text, format_
 from .callers import find_callers, format_callers_text
 from .cli_parser import build_parser
 from .cross_deps import slice_with_cross_imports
+from .dead_code import find_dead_symbols, format_dead_code_text
 from .diff_budget import estimate_tokens, pack_results_to_budget, run_git_diff, slice_from_diff
 from .diff_impact import analyze_diff_impact, format_diff_impact_text
 from .impact import analyze_impact, format_impact_text
@@ -106,6 +107,25 @@ def _run_graph_commands(args: object) -> int | None:
         else:
             print(format_import_graph_text(rep, cycles_only=cycles_only))
         return 2 if (getattr(args, "fail_on_cycles", False) and rep.runtime_cycles) else 0
+
+    if getattr(args, "dead_code", False) or getattr(args, "fail_on_dead", False):
+        root_dir = _resolve_graph_root(args.root, args.paths)  # type: ignore[attr-defined]
+        rep = find_dead_symbols(
+            args.paths or ["."],  # type: ignore[attr-defined]
+            root=root_dir,
+            glob_pattern=args.glob or "*.py",  # type: ignore[attr-defined]
+            exclude=args.exclude,  # type: ignore[attr-defined]
+            include_exports=bool(getattr(args, "include_exports", False)),
+            include_methods=bool(getattr(args, "include_methods", False)),
+            min_confidence=str(getattr(args, "dead_confidence", "medium") or "medium"),
+        )
+        if getattr(args, "sarif", False):
+            print(json.dumps(rep.to_sarif(), ensure_ascii=False, indent=2))
+        elif args.json or args.manifest:  # type: ignore[attr-defined]
+            print(json.dumps(rep.to_dict(), ensure_ascii=False, indent=2))
+        else:
+            print(format_dead_code_text(rep))
+        return 2 if (getattr(args, "fail_on_dead", False) and rep.dead_symbols) else 0
 
     if getattr(args, "diff_impact", None) is not None:
         raw_ref = args.diff_impact or None  # type: ignore[attr-defined]
@@ -204,6 +224,8 @@ def main(argv: list[str] | None = None) -> int:
         or args.import_graph
         or args.cycles_only
         or args.fail_on_cycles
+        or args.dead_code
+        or args.fail_on_dead
         or args.diff_impact is not None
     )
     if not args.paths and not diff_mode and not graph_mode:

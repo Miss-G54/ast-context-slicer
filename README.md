@@ -13,7 +13,8 @@ Instead of loading hundreds of lines of boilerplate into context, `ast-context-s
 - full source bodies for one or more requested symbols (`-t func`, `-t ClassName`, `-t ClassName.method`, plus `--only-matching` across directories),
 - **same-file dependency expansion** (`--with-deps`, `--deps-depth N`) — walks Python AST references from targeted or diff-touched symbols to automatically expand local helper functions, `self.`/`cls.` methods, classes, and oversized constant tables (cycle-safe, respects shadowed local parameters),
 - **cross-file Python import resolution** (`--resolve-imports`, `--imports-depth N`) — resolves local relative and project-root Python imports (never crawling stdlib or site-packages), expanding *only* the imported/referenced symbols across dependent modules (cycle-safe, works with `--max-tokens` and `--manifest`),
-- **zero-dependency read-only stdio MCP server** (`ast-slice --mcp --root /path/to/repo` or `ast-slice-mcp --root /path/to/repo`) — exposes 11 code-intelligence tools (`slice_context`, `list_symbols`, `slice_git_diff`, `resolve_imports`, `find_callers`, `find_callees`, `find_subclasses`, `find_references`, `find_impact`, `analyze_import_graph`, `analyze_diff_impact`) over JSON-RPC 2.0 (`Content-Length` + NDJSON auto-detect), strictly jailed to `--root` against path traversal,
+- **zero-dependency read-only stdio MCP server** (`ast-slice --mcp --root /path/to/repo` or `ast-slice-mcp --root /path/to/repo`) — exposes 12 code-intelligence tools (`slice_context`, `list_symbols`, `slice_git_diff`, `resolve_imports`, `find_callers`, `find_callees`, `find_subclasses`, `find_references`, `find_impact`, `analyze_import_graph`, `analyze_diff_impact`, `find_dead_symbols`) over JSON-RPC 2.0 (`Content-Length` + NDJSON auto-detect), strictly jailed to `--root` against path traversal,
+- **AST dead-code & unused-symbol detector** (`--dead-code`, `--fail-on-dead`, `--sarif`, `--include-exports`, `--include-methods`, `--dead-confidence high`) — project-wide single-pass Python AST audit that catches unreferenced functions, classes, private methods, and self-recursive-only orphans while respecting `__all__`, `pyproject.toml` `[project.scripts]`, pytest discovery, stringified forward annotations, `getattr()`, and framework decorators (emits plain text, JSON, or SARIF 2.1.0),
 - **local import graph & circular-import detector** (`--import-graph`, `--cycles-only`, `--fail-on-cycles`) — builds the local Python module dependency graph via iterative Tarjan SCC + canonical elementary cycles, separating true **runtime** circular imports (`ImportError` risk) from `if TYPE_CHECKING:` and lazy function-body imports, plus fan-in/fan-out instability (`I = Ce / (Ca + Ce)`), top hubs, and orphan modules,
 - **diff-aware AST blast-radius** (`--diff-impact [REF]` / `--diff-stdin --diff-impact`) — identifies every Python symbol modified in a `git diff` and computes the combined caller/reference/subclass blast radius across untouched files, recommended test targets, and deterministic `risk_level`,
 - **exclude glob filtering** (`-x` / `--exclude GLOB`, repeatable) — skips generated code, fixtures, or noisy subtrees (`-x "*_pb2.py" -x "tests/*"`) across slicing, `--symbols`, and `--git-diff`,
@@ -23,7 +24,7 @@ Instead of loading hundreds of lines of boilerplate into context, `ast-context-s
 - fast symbol index output (`--symbols` in plain text or `--json`),
 - optional AST-accurate line ranges (`-n` / `--line-numbers`) on collapsed & expanded symbols.
 
-Non-Python files (`.rs`, `.kt`, `.go`, `.ts`, `.js`, `.c`, `.h`, `.cpp`, `.hpp`, `.sh`, etc.) extract declarations (including `pub(crate)`, Go receiver methods, Kotlin `private`/`override`/`suspend`, C/C++ functions & namespaces incl. `Class::method` and Allman braces, POSIX/Bash shell functions) and multi-line target blocks with string and `//` / `/* ... */` comment-aware brace tracking.
+Non-Python files have dedicated language-aware lexers and declaration extractors for **Rust** (`.rs`: raw strings `r#"..."#`, lifetimes `'a`, `macro_rules!`, `pub(crate)`), **Go** (`.go`: raw backticks, generics, receivers, multi-line `import (...)`), **TypeScript/JS** (`.ts`/`.tsx`/`.js`/`.jsx`: template literals, arrow functions, class methods), **C#** (`.cs`: verbatim `@"..."`, `record`, `event`, expression-bodied methods), **Java** (`.java`: `"""..."""` text blocks, `record`, `sealed interface`, `@interface`), **Kotlin** (`.kt`/`.kts`: `"""..."""` raw strings, `data`/`sealed` classes, `companion object`, `suspend fun`, extension functions `fun Receiver.name`), and **C/C++** (`.c`/`.h`/`.cpp`/`.hpp`: C++11 `R"delim(...)delim"` raw strings, `inline namespace`, `template`, `enum class`, `Class::method`, destructors, and Allman braces), plus POSIX/Bash shell functions.
 
 ## Installation
 
@@ -73,6 +74,10 @@ git diff -U0 | ast-slice --diff-stdin --diff-impact .
 ast-slice --import-graph src/
 ast-slice --import-graph --cycles-only --fail-on-cycles src/
 
+# Detect dead/unreferenced Python symbols (plain text, JSON, SARIF 2.1.0, or CI exit code 2)
+ast-slice --dead-code src/
+ast-slice --dead-code --sarif --fail-on-dead src/ tests/
+
 # Symbol references and blast-radius impact analysis
 ast-slice --references MyClass src/
 ast-slice --impact compute_tax --impact-depth 2 --json src/
@@ -115,6 +120,7 @@ Available read-only MCP tools:
 - `find_impact` — symbol blast-radius report with direct/transitive callers, references, subclasses, affected files, and `risk_level` (`--impact SYMBOL`).
 - `analyze_import_graph` — local Python import graph, `TYPE_CHECKING`/lazy-aware circular-import detector, coupling hubs, and orphan modules (`--import-graph`).
 - `analyze_diff_impact` — combined AST blast-radius report for all Python symbols touched by `git diff`, untouched affected files, and recommended tests (`--diff-impact`).
+- `find_dead_symbols` — project-wide AST dead-code detector (JSON or SARIF 2.1.0) respecting `__all__`, `pyproject.toml` entrypoints, tests, and framework decorators (`--dead-code`).
 
 ## Python API
 

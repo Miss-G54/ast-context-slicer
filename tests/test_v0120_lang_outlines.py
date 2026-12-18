@@ -11,7 +11,7 @@ from ast_context_slicer.symbols import extract_symbols
 
 
 def test_rust_lifetimes_raw_strings_and_macros(tmp_path: Path) -> None:
-    assert __version__ == "0.12.0"
+    assert tuple(int(p) for p in __version__.split(".")[:3]) >= (0, 12, 0)
     rs_src = """use std::fmt;
 
 pub(crate) struct Cache<'a> {
