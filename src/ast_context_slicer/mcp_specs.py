@@ -26,6 +26,8 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
                 "exclude": {"type": "array", "items": {"type": "string"}},
                 "only_matching": {"type": "boolean", "default": False},
                 "line_numbers": {"type": "boolean", "default": True},
+                "preserve_comments": {"type": "boolean", "default": False},
+                "unfold_hints": {"type": "boolean", "default": False},
                 "max_tokens": {"type": "integer"},
             },
             "required": ["paths"],
@@ -63,6 +65,8 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
                 "deps_depth": {"type": "integer", "default": 1},
                 "exclude": {"type": "array", "items": {"type": "string"}},
                 "line_numbers": {"type": "boolean", "default": True},
+                "preserve_comments": {"type": "boolean", "default": False},
+                "unfold_hints": {"type": "boolean", "default": False},
                 "max_tokens": {"type": "integer"},
             },
         },
@@ -82,6 +86,8 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
                 "with_deps": {"type": "boolean", "default": False},
                 "deps_depth": {"type": "integer", "default": 1},
                 "line_numbers": {"type": "boolean", "default": True},
+                "preserve_comments": {"type": "boolean", "default": False},
+                "unfold_hints": {"type": "boolean", "default": False},
                 "max_tokens": {"type": "integer"},
             },
             "required": ["file_path"],
@@ -253,6 +259,38 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
                 "format": {"type": "string", "enum": ["json", "sarif"], "default": "json"},
                 "limit": {"type": "integer", "default": 200},
             },
+        },
+    },
+    {
+        "name": "unfold_symbol",
+        "description": (
+            "Selectively unfold one or more symbols (`func`, `ClassName`, `ClassName.method`, or "
+            "constant table) verbatim with comments, exact line spans, and next-hop local call hints."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {
+                    "type": "string",
+                    "description": "Relative or absolute source file path within workspace root.",
+                },
+                "symbols": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Symbol names to unfold verbatim (e.g. ['Service.run', '_validate']).",
+                },
+                "with_hints": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "Include local referenced symbols for incremental follow-up unfolding.",
+                },
+                "format": {
+                    "type": "string",
+                    "enum": ["text", "json"],
+                    "default": "text",
+                },
+            },
+            "required": ["file_path", "symbols"],
         },
     },
 ]

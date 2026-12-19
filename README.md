@@ -13,7 +13,8 @@ Instead of loading hundreds of lines of boilerplate into context, `ast-context-s
 - full source bodies for one or more requested symbols (`-t func`, `-t ClassName`, `-t ClassName.method`, plus `--only-matching` across directories),
 - **same-file dependency expansion** (`--with-deps`, `--deps-depth N`) — walks Python AST references from targeted or diff-touched symbols to automatically expand local helper functions, `self.`/`cls.` methods, classes, and oversized constant tables (cycle-safe, respects shadowed local parameters),
 - **cross-file Python import resolution** (`--resolve-imports`, `--imports-depth N`) — resolves local relative and project-root Python imports (never crawling stdlib or site-packages), expanding *only* the imported/referenced symbols across dependent modules (cycle-safe, works with `--max-tokens` and `--manifest`),
-- **zero-dependency read-only stdio MCP server** (`ast-slice --mcp --root /path/to/repo` or `ast-slice-mcp --root /path/to/repo`) — exposes 12 code-intelligence tools (`slice_context`, `list_symbols`, `slice_git_diff`, `resolve_imports`, `find_callers`, `find_callees`, `find_subclasses`, `find_references`, `find_impact`, `analyze_import_graph`, `analyze_diff_impact`, `find_dead_symbols`) over JSON-RPC 2.0 (`Content-Length` + NDJSON auto-detect), strictly jailed to `--root` against path traversal,
+- **controlled unfolding & comment-preserving span slicing** (`--preserve-comments`, `--unfold-hints`, MCP `unfold_symbol`) — slices Python directly by exact AST/token spans so outer comments (`# SECURITY`, `# NOTE`, `# noqa`), decorators, and formatting stay intact while folded function bodies (and their internal comments) collapse behind `...  # unfold: Class.method (Lstart-Lend, NL) | calls: helper_a, helper_b` plus a compact `# [Next unfold candidates: ...]` footer for incremental, low-token agent inspection,
+- **zero-dependency read-only stdio MCP server** (`ast-slice --mcp --root /path/to/repo` or `ast-slice-mcp --root /path/to/repo`) — exposes 13 code-intelligence tools (`slice_context`, `unfold_symbol`, `list_symbols`, `slice_git_diff`, `resolve_imports`, `find_callers`, `find_callees`, `find_subclasses`, `find_references`, `find_impact`, `analyze_import_graph`, `analyze_diff_impact`, `find_dead_symbols`) over JSON-RPC 2.0 (`Content-Length` + NDJSON auto-detect), strictly jailed to `--root` against path traversal,
 - **AST dead-code & unused-symbol detector** (`--dead-code`, `--fail-on-dead`, `--sarif`, `--include-exports`, `--include-methods`, `--dead-confidence high`) — project-wide single-pass Python AST audit that catches unreferenced functions, classes, private methods, and self-recursive-only orphans while respecting `__all__`, `pyproject.toml` `[project.scripts]`, pytest discovery, stringified forward annotations, `getattr()`, and framework decorators (emits plain text, JSON, or SARIF 2.1.0),
 - **local import graph & circular-import detector** (`--import-graph`, `--cycles-only`, `--fail-on-cycles`) — builds the local Python module dependency graph via iterative Tarjan SCC + canonical elementary cycles, separating true **runtime** circular imports (`ImportError` risk) from `if TYPE_CHECKING:` and lazy function-body imports, plus fan-in/fan-out instability (`I = Ce / (Ca + Ce)`), top hubs, and orphan modules,
 - **diff-aware AST blast-radius** (`--diff-impact [REF]` / `--diff-stdin --diff-impact`) — identifies every Python symbol modified in a `git diff` and computes the combined caller/reference/subclass blast radius across untouched files, recommended test targets, and deterministic `risk_level`,
@@ -41,6 +42,9 @@ Or run directly without installation (`PYTHONPATH=src python3 -m ast_context_sli
 ```bash
 # Structural outline of a Python file with original line ranges
 ast-slice path/to/module.py -n
+
+# Controlled unfolding: preserve comments/formatting + emit `# unfold:` & callee hints on folded bodies
+ast-slice path/to/module.py -t Service.run --preserve-comments --unfold-hints -n
 
 # Slice a directory tree recursively with include/exclude globs
 ast-slice src/ -g "*.py" -x "*_pb2.py" -x "tests/*" -n
@@ -109,7 +113,8 @@ Zero extra packages required — register `ast-slice-mcp` directly in your MCP c
 ```
 
 Available read-only MCP tools:
-- `slice_context` — AST outline / targeted symbol expansion with `--with-deps`, `--exclude`, and `--max-tokens`.
+- `slice_context` — AST outline / targeted symbol expansion with `--with-deps`, `--preserve-comments`, `--unfold-hints`, `--exclude`, and `--max-tokens`.
+- `unfold_symbol` — selectively unfold one or more symbols (`func`, `ClassName`, `ClassName.method`, or constant table) verbatim with comments, line spans, and next-hop local call hints.
 - `list_symbols` — fast symbol index with case-insensitive substring or wildcard `query`.
 - `slice_git_diff` — diff-aware AST expansion of modified functions/methods only.
 - `resolve_imports` — cross-file Python import & symbol dependency slicing within `--root`.
@@ -125,10 +130,16 @@ Available read-only MCP tools:
 ## Python API
 
 ```python
-from ast_context_slicer import slice_file, slice_python_code
+from ast_context_slicer import slice_file, slice_python_code, unfold_python_symbols
 
 outline = slice_python_code(source_code, line_numbers=True)
-focused = slice_python_code(source_code, target=["helper", "Calculator.add"])
+focused = slice_python_code(
+    source_code,
+    target=["Service.run"],
+    preserve_comments=True,
+    unfold_hints=True,
+)
+blocks = unfold_python_symbols(source_code, ["Service.run"])
 report_text = slice_file("path/to/module.py", target="helper", include_header=True)
 ```
 

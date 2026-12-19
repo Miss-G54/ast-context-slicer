@@ -27,6 +27,7 @@ from .symbols import (
 from .symbols import (
     node_span as _node_span,
 )
+from .unfolding import slice_python_controlled
 
 __all__ = [
     "OutlineTransformer",
@@ -222,8 +223,19 @@ def slice_python_code(
     line_numbers: bool = False,
     with_deps: bool = False,
     deps_depth: int = 1,
+    preserve_comments: bool = False,
+    unfold_hints: bool = False,
 ) -> str:
     """Return an AST outline of Python source code, expanding ``target`` symbol(s) if set."""
+    if preserve_comments or unfold_hints:
+        return slice_python_controlled(
+            source,
+            target=target,
+            line_numbers=line_numbers,
+            with_deps=with_deps,
+            deps_depth=deps_depth,
+            unfold_hints=unfold_hints,
+        )
     clean_source = source.lstrip("\ufeff")
     try:
         tree = ast.parse(clean_source)
@@ -258,6 +270,8 @@ def slice_path(
     line_numbers: bool = False,
     with_deps: bool = False,
     deps_depth: int = 1,
+    preserve_comments: bool = False,
+    unfold_hints: bool = False,
 ) -> SliceResult:
     """Read ``file_path`` and return structured slice metrics alongside sliced content."""
     path = Path(file_path)
@@ -272,6 +286,8 @@ def slice_path(
             line_numbers=line_numbers,
             with_deps=with_deps,
             deps_depth=deps_depth,
+            preserve_comments=preserve_comments,
+            unfold_hints=unfold_hints,
         )
     else:
         sliced = slice_text_fallback(
@@ -304,6 +320,8 @@ def slice_paths(
     only_matching: bool = False,
     with_deps: bool = False,
     deps_depth: int = 1,
+    preserve_comments: bool = False,
+    unfold_hints: bool = False,
 ) -> list[SliceResult]:
     """Slice one or more files or directories recursively and return ``SliceResult`` entries."""
     source_files = iter_source_files(
@@ -322,6 +340,8 @@ def slice_paths(
             line_numbers=line_numbers,
             with_deps=with_deps,
             deps_depth=deps_depth,
+            preserve_comments=preserve_comments,
+            unfold_hints=unfold_hints,
         )
         for src_file in source_files
     ]
@@ -345,6 +365,8 @@ def slice_file(
     line_numbers: bool = False,
     with_deps: bool = False,
     deps_depth: int = 1,
+    preserve_comments: bool = False,
+    unfold_hints: bool = False,
 ) -> str:
     """Slice ``file_path`` and return rendered text with an optional summary header."""
     result = slice_path(
@@ -354,6 +376,8 @@ def slice_file(
         line_numbers=line_numbers,
         with_deps=with_deps,
         deps_depth=deps_depth,
+        preserve_comments=preserve_comments,
+        unfold_hints=unfold_hints,
     )
     if not include_header:
         return result.content

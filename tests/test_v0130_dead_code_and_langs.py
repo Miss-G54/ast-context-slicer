@@ -136,7 +136,7 @@ def test_visitor_exists() -> None:
 
 
 def test_dead_code_cross_file_precision_and_self_recursion(tmp_path: Path) -> None:
-    assert __version__ == "0.13.0"
+    assert tuple(int(p) for p in __version__.split(".")[:3]) >= (0, 13, 0)
     _make_sample_project(tmp_path)
 
     rep = find_dead_symbols([tmp_path], root=tmp_path)
@@ -226,7 +226,7 @@ def test_dead_code_mcp_tool_json_sarif_and_jail(tmp_path: Path) -> None:
 
     tools = srv.handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     tool_names = {t["name"] for t in tools}
-    assert len(tools) == 12
+    assert len(tools) == 13
     assert "find_dead_symbols" in tool_names
 
     res_json = srv.call_tool("find_dead_symbols", {"paths": ["."], "min_confidence": "high"})

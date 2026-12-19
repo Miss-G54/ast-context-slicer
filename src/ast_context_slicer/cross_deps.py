@@ -248,6 +248,8 @@ def slice_with_cross_imports(
     deps_depth: int = 1,
     line_numbers: bool = False,
     max_lines: int = 120,
+    preserve_comments: bool = False,
+    unfold_hints: bool = False,
 ) -> list[SliceResult]:
     """Slice ``file_path`` plus locally imported Python modules up to ``imports_depth`` hops."""
     if imports_depth <= 0:
@@ -312,6 +314,8 @@ def slice_with_cross_imports(
             line_numbers=line_numbers,
             with_deps=with_deps,
             deps_depth=deps_depth,
+            preserve_comments=preserve_comments,
+            unfold_hints=unfold_hints,
         )
         results.append(
             SliceResult(

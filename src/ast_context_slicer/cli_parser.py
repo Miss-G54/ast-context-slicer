@@ -94,6 +94,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Annotate Python defs/classes with # Lstart-Lend and fallback lines with Lnum:",
     )
     parser.add_argument(
+        "--preserve-comments",
+        action="store_true",
+        help="Slice Python by source spans to preserve formatting and comments (hides folded body comments)",
+    )
+    parser.add_argument(
+        "--unfold-hints",
+        action="store_true",
+        help="Emit # unfold: <symbol> (Lstart-Lend, NL) | calls: ... hints on folded bodies (implies --preserve-comments)",
+    )
+    parser.add_argument(
         "--no-header",
         action="store_true",
         help="Omit the summary comment header from plain output",

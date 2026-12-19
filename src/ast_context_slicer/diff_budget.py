@@ -254,6 +254,8 @@ def slice_from_diff(
     exclude_patterns: Sequence[str] | None = None,
     with_deps: bool = False,
     deps_depth: int = 1,
+    preserve_comments: bool = False,
+    unfold_hints: bool = False,
 ) -> list[SliceResult]:
     """Slice files present in a unified diff, expanding ONLY symbols touched by changed hunks."""
     root_path = Path(root).resolve()
@@ -287,6 +289,8 @@ def slice_from_diff(
                 line_numbers=line_numbers,
                 with_deps=with_deps,
                 deps_depth=deps_depth,
+                preserve_comments=preserve_comments,
+                unfold_hints=unfold_hints,
             )
         )
     return results

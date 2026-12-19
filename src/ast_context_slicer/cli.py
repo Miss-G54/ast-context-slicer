@@ -280,6 +280,8 @@ def main(argv: list[str] | None = None) -> int:
                 exclude_patterns=args.exclude,
                 with_deps=use_deps,
                 deps_depth=deps_depth,
+                preserve_comments=args.preserve_comments,
+                unfold_hints=args.unfold_hints,
             )
         elif use_imports:
             results = []
@@ -294,6 +296,8 @@ def main(argv: list[str] | None = None) -> int:
                     deps_depth=deps_depth,
                     line_numbers=args.line_numbers,
                     max_lines=args.max_lines,
+                    preserve_comments=args.preserve_comments,
+                    unfold_hints=args.unfold_hints,
                 ):
                     if res.path not in seen_paths:
                         seen_paths.add(res.path)
@@ -309,6 +313,8 @@ def main(argv: list[str] | None = None) -> int:
                 only_matching=args.only_matching,
                 with_deps=use_deps,
                 deps_depth=deps_depth,
+                preserve_comments=args.preserve_comments,
+                unfold_hints=args.unfold_hints,
             )
     except (FileNotFoundError, OSError, ValueError) as err:
         print(f"Error: {err}", file=sys.stderr)

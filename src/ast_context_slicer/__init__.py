@@ -66,6 +66,13 @@ from .slicer import (
     slice_paths,
     slice_python_code,
 )
+from .unfolding import (
+    UnfoldedSymbol,
+    format_unfolded_text,
+    slice_python_controlled,
+    unfold_file_symbols,
+    unfold_python_symbols,
+)
 
 __all__ = [
     "AstSlicerMcpServer",
@@ -87,6 +94,7 @@ __all__ = [
     "SubclassHit",
     "SymbolInfo",
     "TransitiveCallerHit",
+    "UnfoldedSymbol",
     "__version__",
     "analyze_diff_impact",
     "analyze_impact",
@@ -109,6 +117,7 @@ __all__ = [
     "format_import_graph_text",
     "format_references_text",
     "format_subclasses_text",
+    "format_unfolded_text",
     "iter_source_files",
     "matches_exclude",
     "pack_results_to_budget",
@@ -122,7 +131,10 @@ __all__ = [
     "slice_path",
     "slice_paths",
     "slice_python_code",
+    "slice_python_controlled",
     "slice_text_fallback",
     "slice_with_cross_imports",
     "symbols_for_line_ranges",
+    "unfold_file_symbols",
+    "unfold_python_symbols",
 ]

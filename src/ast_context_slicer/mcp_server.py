@@ -40,6 +40,7 @@ from .mcp_protocol import (
 from .mcp_specs import TOOLS_SCHEMA
 from .references import find_references
 from .slicer import SliceResult, extract_symbols_from_paths, format_slice_header, slice_paths
+from .unfolding import format_unfolded_text, unfold_file_symbols
 
 SERVER_INFO = {"name": "ast-context-slicer", "version": __version__}
 
@@ -91,6 +92,8 @@ class AstSlicerMcpServer:
                 only_matching=parse_bool(args, "only_matching", False),
                 with_deps=parse_bool(args, "with_deps", False),
                 deps_depth=deps_depth,
+                preserve_comments=parse_bool(args, "preserve_comments", False),
+                unfold_hints=parse_bool(args, "unfold_hints", False),
             )
             return _render_results(results, max_tok)
 
@@ -131,6 +134,8 @@ class AstSlicerMcpServer:
                 exclude_patterns=parse_str_list(args, "exclude") or None,
                 with_deps=parse_bool(args, "with_deps", False),
                 deps_depth=deps_depth,
+                preserve_comments=parse_bool(args, "preserve_comments", False),
+                unfold_hints=parse_bool(args, "unfold_hints", False),
             )
             return _render_results(results, max_tok)
 
@@ -150,6 +155,8 @@ class AstSlicerMcpServer:
                 with_deps=parse_bool(args, "with_deps", False),
                 deps_depth=deps_depth,
                 line_numbers=parse_bool(args, "line_numbers", True),
+                preserve_comments=parse_bool(args, "preserve_comments", False),
+                unfold_hints=parse_bool(args, "unfold_hints", False),
             )
             return _render_results(results, max_tok)
 
@@ -250,6 +257,35 @@ class AstSlicerMcpServer:
             )
             payload = rep.to_sarif() if out_fmt == "sarif" else rep.to_dict()
             return json.dumps(payload, ensure_ascii=False, indent=2)
+
+        if name == "unfold_symbol":
+            raw_file = parse_str(args, "file_path").strip()
+            if not raw_file:
+                raise ValueError("file_path is required")
+            symbols = parse_str_list(args, "symbols")
+            if not symbols:
+                raise ValueError("symbols must be a non-empty list")
+            jailed_file = safe_resolve_path(raw_file, self.root)
+            out_fmt = parse_str(args, "format", "text").strip().lower() or "text"
+            if out_fmt not in ("text", "json"):
+                raise ValueError("format must be 'text' or 'json'")
+            items = unfold_file_symbols(
+                jailed_file,
+                symbols,
+                with_hints=parse_bool(args, "with_hints", True),
+            )
+            rel_label = str(jailed_file.relative_to(self.root))
+            if out_fmt == "json":
+                return json.dumps(
+                    {
+                        "path": rel_label,
+                        "count": len(items),
+                        "symbols": [item.to_dict() for item in items],
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            return format_unfolded_text(rel_label, items)
 
         raise ValueError(f"Unknown tool: {name}")
 
