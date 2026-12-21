@@ -2,11 +2,49 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any, Protocol, TypeVar
+
+
+class _DictableHit(Protocol):
+    def to_dict(self) -> dict[str, Any]: ...
+
+
+_HitT = TypeVar("_HitT", bound=_DictableHit)
+
+
+def _emit_symbol_hits(
+    args: argparse.Namespace,
+    flag_val: str,
+    label_key: str,
+    finder: Callable[..., Sequence[_HitT]],
+    formatter: Callable[[str, Sequence[_HitT]], str],
+    out_key: str,
+) -> int:
+    root_dir = _resolve_graph_root(args.root, args.paths)
+    hits = finder(
+        args.paths or ["."],
+        flag_val,
+        root=root_dir,
+        glob_pattern=args.glob or "*.py",
+        exclude=args.exclude,
+    )
+    if args.json or args.manifest:
+        print(
+            json.dumps(
+                {label_key: flag_val, "count": len(hits), out_key: [h.to_dict() for h in hits]},
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        print(formatter(flag_val, hits))
+    return 0
 
 from ._version import __version__
 from .callees import find_callees, find_subclasses, format_callees_text, format_subclasses_text
@@ -88,7 +126,7 @@ def _validate_positive_flags(args: object) -> str | None:
     return None
 
 
-def _run_graph_commands(args: object) -> int | None:
+def _run_graph_commands(args: argparse.Namespace) -> int | None:
     if (
         getattr(args, "import_graph", False)
         or getattr(args, "cycles_only", False)
@@ -168,32 +206,18 @@ def _run_graph_commands(args: object) -> int | None:
             print(format_impact_text(rep))
         return 0
 
-    for flag_val, label_key, finder, formatter, out_key in (
-        (args.callers, "symbol", find_callers, format_callers_text, "callers"),  # type: ignore[attr-defined]
-        (args.callees, "symbol", find_callees, format_callees_text, "callees"),  # type: ignore[attr-defined]
-        (args.subclasses, "base_class", find_subclasses, format_subclasses_text, "subclasses"),  # type: ignore[attr-defined]
-        (args.references, "symbol", find_references, format_references_text, "references"),  # type: ignore[attr-defined]
-    ):
-        if flag_val:
-            root_dir = _resolve_graph_root(args.root, args.paths)  # type: ignore[attr-defined]
-            hits = finder(
-                args.paths or ["."],  # type: ignore[attr-defined]
-                flag_val,
-                root=root_dir,
-                glob_pattern=args.glob or "*.py",  # type: ignore[attr-defined]
-                exclude=args.exclude,  # type: ignore[attr-defined]
-            )
-            if args.json or args.manifest:  # type: ignore[attr-defined]
-                print(
-                    json.dumps(
-                        {label_key: flag_val, "count": len(hits), out_key: [h.to_dict() for h in hits]},
-                        ensure_ascii=False,
-                        indent=2,
-                    )
-                )
-            else:
-                print(formatter(flag_val, hits))
-            return 0
+    if args.callers:
+        return _emit_symbol_hits(args, args.callers, "symbol", find_callers, format_callers_text, "callers")
+    if args.callees:
+        return _emit_symbol_hits(args, args.callees, "symbol", find_callees, format_callees_text, "callees")
+    if args.subclasses:
+        return _emit_symbol_hits(
+            args, args.subclasses, "base_class", find_subclasses, format_subclasses_text, "subclasses"
+        )
+    if args.references:
+        return _emit_symbol_hits(
+            args, args.references, "symbol", find_references, format_references_text, "references"
+        )
     return None
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import re
+import sys
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -165,33 +166,33 @@ def _discover_pyproject_entrypoints(root: Path | None) -> set[str]:
     except OSError:
         return set()
     names: set[str] = set()
-    try:
-        import tomllib  # Python 3.11+
+    if sys.version_info >= (3, 11):
+        try:
+            import tomllib
 
-        proj = tomllib.loads(raw).get("project")
-        if isinstance(proj, dict):
-            for section in ("scripts", "gui-scripts"):
-                entries = proj.get(section)
-                if isinstance(entries, dict):
-                    for target in entries.values():
-                        if isinstance(target, str) and ":" in target:
-                            attr = target.rsplit(":", 1)[1].strip().split(".", 1)[0]
-                            if attr:
-                                names.add(attr)
-        return names
-    except ImportError:
-        in_scripts = False
-        for line in raw.splitlines():
-            s = line.strip()
-            if s.startswith("["):
-                in_scripts = s in ("[project.scripts]", "[project.gui-scripts]")
-            elif in_scripts:
-                m = _SCRIPT_ENTRY_RE.match(s)
-                if m:
-                    names.add(m.group(1))
-        return names
-    except ValueError:
-        return set()
+            proj = tomllib.loads(raw).get("project")
+            if isinstance(proj, dict):
+                for section in ("scripts", "gui-scripts"):
+                    entries = proj.get(section)
+                    if isinstance(entries, dict):
+                        for target in entries.values():
+                            if isinstance(target, str) and ":" in target:
+                                attr = target.rsplit(":", 1)[1].strip().split(".", 1)[0]
+                                if attr:
+                                    names.add(attr)
+            return names
+        except ValueError:
+            return set()
+    in_scripts = False
+    for line in raw.splitlines():
+        s = line.strip()
+        if s.startswith("["):
+            in_scripts = s in ("[project.scripts]", "[project.gui-scripts]")
+        elif in_scripts:
+            m = _SCRIPT_ENTRY_RE.match(s)
+            if m:
+                names.add(m.group(1))
+    return names
 
 
 def _is_test_file(fp: Path) -> bool:
