@@ -124,6 +124,36 @@ def build_parser() -> argparse.ArgumentParser:
         help="List extracted symbol names and line ranges instead of sliced code",
     )
     parser.add_argument(
+        "--define",
+        default=None,
+        metavar="SYMBOL",
+        help="Multi-language go-to-definition lookup for SYMBOL with signature and docstring hover",
+    )
+    parser.add_argument(
+        "--navigate",
+        default=None,
+        metavar="SYMBOL",
+        help="One-shot SWELSP symbol dossier (definition, hover, callers, callees, refs, subclasses)",
+    )
+    parser.add_argument(
+        "--kind",
+        default=None,
+        metavar="KIND",
+        help="Optional symbol kind filter for --define (e.g. class, method, def, fn, struct)",
+    )
+    parser.add_argument(
+        "--show-body",
+        action="store_true",
+        help="Include primary definition source excerpt in --navigate output",
+    )
+    parser.add_argument(
+        "--nav-limit",
+        type=int,
+        default=20,
+        metavar="N",
+        help="Maximum definitions/references returned by --define or --navigate (default: 20)",
+    )
+    parser.add_argument(
         "--callers",
         default=None,
         metavar="SYMBOL",

@@ -65,6 +65,12 @@ from .slicer import (
     format_slice_header,
     slice_paths,
 )
+from .symbol_nav import (
+    find_definitions,
+    format_definitions_text,
+    format_navigation_text,
+    navigate_symbol,
+)
 
 
 def _build_manifest_payload(results: Sequence[SliceResult]) -> dict[str, object]:
@@ -206,6 +212,48 @@ def _run_graph_commands(args: argparse.Namespace) -> int | None:
             print(format_impact_text(rep))
         return 0
 
+    if getattr(args, "define", None):
+        root_dir = _resolve_graph_root(args.root, args.paths)
+        defs = find_definitions(
+            args.paths or ["."],
+            args.define,
+            root=root_dir,
+            glob_pattern=args.glob or None,
+            exclude=args.exclude,
+            kind=getattr(args, "kind", None),
+            limit=max(1, int(getattr(args, "nav_limit", 20) or 20)),
+        )
+        if args.json or args.manifest:
+            print(
+                json.dumps(
+                    {"query": args.define, "count": len(defs), "definitions": [d.to_dict() for d in defs]},
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+        else:
+            print(format_definitions_text(args.define, defs))
+        return 0
+
+    if getattr(args, "navigate", None):
+        root_dir = _resolve_graph_root(args.root, args.paths)
+        lim = max(1, int(getattr(args, "nav_limit", 20) or 20))
+        dossier = navigate_symbol(
+            args.paths or ["."],
+            args.navigate,
+            root=root_dir,
+            glob_pattern=args.glob or None,
+            exclude=args.exclude,
+            max_defs=min(lim, 10),
+            max_refs=lim,
+            include_body=bool(getattr(args, "show_body", False)),
+        )
+        if args.json or args.manifest:
+            print(json.dumps(dossier.to_dict(), ensure_ascii=False, indent=2))
+        else:
+            print(format_navigation_text(dossier))
+        return 0
+
     if args.callers:
         return _emit_symbol_hits(args, args.callers, "symbol", find_callers, format_callers_text, "callers")
     if args.callees:
@@ -240,7 +288,9 @@ def main(argv: list[str] | None = None) -> int:
 
     diff_mode = args.git_diff is not None or args.diff_stdin
     graph_mode = bool(
-        args.callers
+        args.define
+        or args.navigate
+        or args.callers
         or args.callees
         or args.subclasses
         or args.references

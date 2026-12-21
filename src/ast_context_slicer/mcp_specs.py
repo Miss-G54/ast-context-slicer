@@ -293,4 +293,59 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
             "required": ["file_path", "symbols"],
         },
     },
+    {
+        "name": "find_definition",
+        "description": (
+            "Multi-language go-to-definition lookup (Python AST + Rust/Go/TS/JS/C#/Java/Kotlin/C++) "
+            "returning ranked definitions with file, line span, signature, and docstring hover."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "symbol": {
+                    "type": "string",
+                    "description": "Symbol name, Class.method, or glob pattern (e.g. '*Router').",
+                },
+                "paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Relative paths within workspace root (default ['.']).",
+                },
+                "glob": {"type": "string"},
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "kind": {"type": "string", "description": "Optional kind filter (class, method, def, fn, struct)."},
+                "limit": {"type": "integer", "default": 20},
+            },
+            "required": ["symbol"],
+        },
+    },
+    {
+        "name": "navigate_symbol",
+        "description": (
+            "One-shot SWELSP symbol navigation dossier combining ranked definitions, hover signatures, "
+            "optional source body excerpt, direct callers, callees, references, subclasses, and next targets."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "symbol": {
+                    "type": "string",
+                    "description": "Symbol name or Class.method to navigate.",
+                },
+                "paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Relative paths within workspace root (default ['.']).",
+                },
+                "glob": {"type": "string"},
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "max_defs": {"type": "integer", "default": 5},
+                "max_refs": {"type": "integer", "default": 15},
+                "include_body": {"type": "boolean", "default": False},
+                "max_body_lines": {"type": "integer", "default": 80},
+                "format": {"type": "string", "enum": ["text", "json"], "default": "text"},
+            },
+            "required": ["symbol"],
+        },
+    },
 ]

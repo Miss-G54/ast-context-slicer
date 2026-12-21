@@ -167,6 +167,8 @@ def test_mcp_server_tools_and_security_jail(tmp_path: Path) -> None:
         "analyze_diff_impact",
         "find_dead_symbols",
         "unfold_symbol",
+        "find_definition",
+        "navigate_symbol",
     }
 
     # 1. slice_context with exclude & max_tokens

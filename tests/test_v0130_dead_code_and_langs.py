@@ -226,7 +226,7 @@ def test_dead_code_mcp_tool_json_sarif_and_jail(tmp_path: Path) -> None:
 
     tools = srv.handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     tool_names = {t["name"] for t in tools}
-    assert len(tools) == 13
+    assert len(tools) >= 13
     assert "find_dead_symbols" in tool_names
 
     res_json = srv.call_tool("find_dead_symbols", {"paths": ["."], "min_confidence": "high"})

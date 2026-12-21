@@ -40,6 +40,7 @@ from .mcp_protocol import (
 from .mcp_specs import TOOLS_SCHEMA
 from .references import find_references
 from .slicer import SliceResult, extract_symbols_from_paths, format_slice_header, slice_paths
+from .symbol_nav import find_definitions, format_navigation_text, navigate_symbol
 from .unfolding import format_unfolded_text, unfold_file_symbols
 
 SERVER_INFO = {"name": "ast-context-slicer", "version": __version__}
@@ -286,6 +287,53 @@ class AstSlicerMcpServer:
                     indent=2,
                 )
             return format_unfolded_text(rel_label, items)
+
+        if name == "find_definition":
+            symbol = parse_str(args, "symbol").strip()
+            if not symbol:
+                raise ValueError("symbol must be a non-empty string")
+            raw_paths = parse_str_list(args, "paths") or ["."]
+            jailed = [str(safe_resolve_path(p, self.root)) for p in raw_paths]
+            limit = parse_int(args, "limit", 20, min_val=1, max_val=200) or 20
+            defs = find_definitions(
+                jailed,
+                symbol,
+                root=self.root,
+                glob_pattern=parse_str(args, "glob") or None,
+                exclude=parse_str_list(args, "exclude") or None,
+                kind=parse_str(args, "kind") or None,
+                limit=limit,
+            )
+            return json.dumps(
+                {"query": symbol, "count": len(defs), "definitions": [d.to_dict() for d in defs]},
+                ensure_ascii=False,
+                indent=2,
+            )
+
+        if name == "navigate_symbol":
+            symbol = parse_str(args, "symbol").strip()
+            if not symbol:
+                raise ValueError("symbol must be a non-empty string")
+            raw_paths = parse_str_list(args, "paths") or ["."]
+            jailed = [str(safe_resolve_path(p, self.root)) for p in raw_paths]
+            max_defs = parse_int(args, "max_defs", 5, min_val=1, max_val=50) or 5
+            max_refs = parse_int(args, "max_refs", 15, min_val=1, max_val=200) or 15
+            max_body_lines = parse_int(args, "max_body_lines", 80, min_val=1, max_val=400) or 80
+            dossier = navigate_symbol(
+                jailed,
+                symbol,
+                root=self.root,
+                glob_pattern=parse_str(args, "glob") or None,
+                exclude=parse_str_list(args, "exclude") or None,
+                max_defs=max_defs,
+                max_refs=max_refs,
+                include_body=parse_bool(args, "include_body", False),
+                max_body_lines=max_body_lines,
+            )
+            fmt = parse_str(args, "format", "text").strip().lower() or "text"
+            if fmt == "json":
+                return json.dumps(dossier.to_dict(), ensure_ascii=False, indent=2)
+            return format_navigation_text(dossier)
 
         raise ValueError(f"Unknown tool: {name}")
 
