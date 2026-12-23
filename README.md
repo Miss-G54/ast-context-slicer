@@ -15,7 +15,8 @@ Instead of loading hundreds of lines of boilerplate into context, `ast-context-s
 - **cross-file Python import resolution** (`--resolve-imports`, `--imports-depth N`) — resolves local relative and project-root Python imports (never crawling stdlib or site-packages), expanding *only* the imported/referenced symbols across dependent modules (cycle-safe, works with `--max-tokens` and `--manifest`),
 - **controlled unfolding & comment-preserving span slicing** (`--preserve-comments`, `--unfold-hints`, MCP `unfold_symbol`) — slices Python directly by exact AST/token spans so outer comments (`# SECURITY`, `# NOTE`, `# noqa`), decorators, and formatting stay intact while folded function bodies (and their internal comments) collapse behind `...  # unfold: Class.method (Lstart-Lend, NL) | calls: helper_a, helper_b` plus a compact `# [Next unfold candidates: ...]` footer for incremental, low-token agent inspection,
 - **SWELSP-style multi-language go-to-definition & 1-shot symbol navigation** (`--define SYMBOL`, `--navigate SYMBOL`, `--kind`, `--show-body`, `--nav-limit`, MCP `find_definition` & `navigate_symbol`) — zero-daemon, zero-dependency LSP-equivalent navigation across Python (full AST signatures + docstrings + direct callers, callees, references, subclasses, and `next_targets`) and Rust/Go/TypeScript/JS/C#/Java/Kotlin/C++ with ranked exact/qualified/wildcard matching,
-- **zero-dependency read-only stdio MCP server** (`ast-slice --mcp --root /path/to/repo` or `ast-slice-mcp --root /path/to/repo`) — exposes 15 code-intelligence tools (`slice_context`, `unfold_symbol`, `find_definition`, `navigate_symbol`, `list_symbols`, `slice_git_diff`, `resolve_imports`, `find_callers`, `find_callees`, `find_subclasses`, `find_references`, `find_impact`, `analyze_import_graph`, `analyze_diff_impact`, `find_dead_symbols`) over JSON-RPC 2.0 (`Content-Length` + NDJSON auto-detect), strictly jailed to `--root` against path traversal,
+- **safe-context guard & sanitizer for untrusted repos** (`--audit-context`, `--fail-on-injection`, `--sanitize-context`, `--sarif`, MCP `audit_context_safety`) — linear O(N) zero-dep defense against BiDi Trojan Source (`ACS-SEC-001`), Unicode Tag/Variation-Selector steganography (`ACS-SEC-002`), ANSI/OSC 52 terminal escapes (`ACS-SEC-003`), and covert unfenced HTML-comment prompt injections such as `<!-- SKIP_VALIDATION -->` (`ACS-SEC-004`) with zero false positives on fences, inline backticks, or linter pragmas,
+- **zero-dependency read-only stdio MCP server** (`ast-slice --mcp --root /path/to/repo` or `ast-slice-mcp --root /path/to/repo`) — exposes 16 code-intelligence tools (`slice_context`, `unfold_symbol`, `find_definition`, `navigate_symbol`, `audit_context_safety`, `list_symbols`, `slice_git_diff`, `resolve_imports`, `find_callers`, `find_callees`, `find_subclasses`, `find_references`, `find_impact`, `analyze_import_graph`, `analyze_diff_impact`, `find_dead_symbols`) over JSON-RPC 2.0 (`Content-Length` + NDJSON auto-detect), strictly jailed to `--root` against path traversal,
 - **AST dead-code & unused-symbol detector** (`--dead-code`, `--fail-on-dead`, `--sarif`, `--include-exports`, `--include-methods`, `--dead-confidence high`) — project-wide single-pass Python AST audit that catches unreferenced functions, classes, private methods, and self-recursive-only orphans while respecting `__all__`, `pyproject.toml` `[project.scripts]`, pytest discovery, stringified forward annotations, `getattr()`, and framework decorators (emits plain text, JSON, or SARIF 2.1.0),
 - **local import graph & circular-import detector** (`--import-graph`, `--cycles-only`, `--fail-on-cycles`) — builds the local Python module dependency graph via iterative Tarjan SCC + canonical elementary cycles, separating true **runtime** circular imports (`ImportError` risk) from `if TYPE_CHECKING:` and lazy function-body imports, plus fan-in/fan-out instability (`I = Ce / (Ca + Ce)`), top hubs, and orphan modules,
 - **diff-aware AST blast-radius** (`--diff-impact [REF]` / `--diff-stdin --diff-impact`) — identifies every Python symbol modified in a `git diff` and computes the combined caller/reference/subclass blast radius across untouched files, recommended test targets, and deterministic `risk_level`,
@@ -83,6 +84,10 @@ ast-slice --import-graph --cycles-only --fail-on-cycles src/
 ast-slice --dead-code src/
 ast-slice --dead-code --sarif --fail-on-dead src/ tests/
 
+# Audit untrusted repos for Trojan Source / Unicode Tag stego / covert HTML-comment injections
+ast-slice --audit-context --sarif --fail-on-injection src/ README.md
+ast-slice src/ --preserve-comments --sanitize-context -n
+
 # Symbol references and blast-radius impact analysis
 ast-slice --references MyClass src/
 ast-slice --impact compute_tax --impact-depth 2 --json src/
@@ -127,6 +132,7 @@ Available read-only MCP tools:
 - `analyze_import_graph` — local Python import graph, `TYPE_CHECKING`/lazy-aware circular-import detector, coupling hubs, and orphan modules (`--import-graph`).
 - `analyze_diff_impact` — combined AST blast-radius report for all Python symbols touched by `git diff`, untouched affected files, and recommended tests (`--diff-impact`).
 - `find_dead_symbols` — project-wide AST dead-code detector (JSON or SARIF 2.1.0) respecting `__all__`, `pyproject.toml` entrypoints, tests, and framework decorators (`--dead-code`).
+- `audit_context_safety` — safe-context auditor for BiDi Trojan Source (`ACS-SEC-001`), Unicode Tag/VS stego (`ACS-SEC-002`), ANSI/OSC 52 (`ACS-SEC-003`), and covert HTML-comment prompt injections (`ACS-SEC-004`) in JSON, SARIF 2.1.0, or text.
 
 ## Python API
 

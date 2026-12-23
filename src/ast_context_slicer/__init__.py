@@ -10,6 +10,15 @@ from .callees import (
     format_subclasses_text,
 )
 from .callers import CallerHit, find_callers, format_callers_text
+from .context_guard import (
+    CONTEXT_GUARD_RULES,
+    ContextAuditReport,
+    ContextFinding,
+    audit_context_paths,
+    audit_context_text,
+    format_context_audit_text,
+    sanitize_context_text,
+)
 from .cross_deps import (
     ImportBinding,
     discover_project_roots,
@@ -83,11 +92,14 @@ from .unfolding import (
 )
 
 __all__ = [
+    "CONTEXT_GUARD_RULES",
     "AstSlicerMcpServer",
     "BudgetPack",
     "CalleeHit",
     "CallerHit",
     "ChangedSymbolImpact",
+    "ContextAuditReport",
+    "ContextFinding",
     "DeadCodeReport",
     "DeadSymbol",
     "DiffImpactReport",
@@ -109,6 +121,8 @@ __all__ = [
     "analyze_diff_impact",
     "analyze_impact",
     "analyze_import_graph",
+    "audit_context_paths",
+    "audit_context_text",
     "discover_project_roots",
     "estimate_tokens",
     "extract_import_bindings",
@@ -122,6 +136,7 @@ __all__ = [
     "find_subclasses",
     "format_callees_text",
     "format_callers_text",
+    "format_context_audit_text",
     "format_dead_code_text",
     "format_definitions_text",
     "format_diff_impact_text",
@@ -139,6 +154,7 @@ __all__ = [
     "resolve_python_deps",
     "resolve_python_target_deps",
     "run_git_diff",
+    "sanitize_context_text",
     "serve_stdio",
     "slice_file",
     "slice_from_diff",

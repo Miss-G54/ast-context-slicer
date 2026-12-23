@@ -20,6 +20,7 @@ from typing import Any, BinaryIO
 from ._version import __version__
 from .callees import find_callees, find_subclasses
 from .callers import find_callers
+from .context_guard import audit_context_paths, format_context_audit_text, sanitize_context_text
 from .cross_deps import slice_with_cross_imports
 from .dead_code import find_dead_symbols
 from .diff_budget import pack_results_to_budget, run_git_diff, slice_from_diff
@@ -96,6 +97,17 @@ class AstSlicerMcpServer:
                 preserve_comments=parse_bool(args, "preserve_comments", False),
                 unfold_hints=parse_bool(args, "unfold_hints", False),
             )
+            if parse_bool(args, "sanitize_context", False):
+                results = [
+                    SliceResult(
+                        path=r.path,
+                        original_lines=r.original_lines,
+                        sliced_lines=r.sliced_lines,
+                        savings_percent=r.savings_percent,
+                        content=sanitize_context_text(r.content, path=r.path)[0],
+                    )
+                    for r in results
+                ]
             return _render_results(results, max_tok)
 
         if name == "list_symbols":
@@ -276,17 +288,26 @@ class AstSlicerMcpServer:
                 with_hints=parse_bool(args, "with_hints", True),
             )
             rel_label = str(jailed_file.relative_to(self.root))
+            sanitize_flag = parse_bool(args, "sanitize_context", False)
             if out_fmt == "json":
+                sym_dicts = []
+                for item in items:
+                    d = item.to_dict()
+                    src_val = d.get("source")
+                    if sanitize_flag and isinstance(src_val, str):
+                        d["source"] = sanitize_context_text(src_val, path=rel_label)[0]
+                    sym_dicts.append(d)
                 return json.dumps(
                     {
                         "path": rel_label,
-                        "count": len(items),
-                        "symbols": [item.to_dict() for item in items],
+                        "count": len(sym_dicts),
+                        "symbols": sym_dicts,
                     },
                     ensure_ascii=False,
                     indent=2,
                 )
-            return format_unfolded_text(rel_label, items)
+            rendered = format_unfolded_text(rel_label, items)
+            return sanitize_context_text(rendered, path=rel_label)[0] if sanitize_flag else rendered
 
         if name == "find_definition":
             symbol = parse_str(args, "symbol").strip()
@@ -334,6 +355,23 @@ class AstSlicerMcpServer:
             if fmt == "json":
                 return json.dumps(dossier.to_dict(), ensure_ascii=False, indent=2)
             return format_navigation_text(dossier)
+
+        if name == "audit_context_safety":
+            raw_paths = parse_str_list(args, "paths") or ["."]
+            jailed = [str(safe_resolve_path(p, self.root)) for p in raw_paths]
+            out_fmt = parse_str(args, "format", "json").strip().lower() or "json"
+            if out_fmt not in ("json", "sarif", "text"):
+                raise ValueError("format must be 'json', 'sarif', or 'text'")
+            rep = audit_context_paths(
+                jailed,
+                root=self.root,
+                glob_pattern=parse_str(args, "glob") or None,
+                exclude=parse_str_list(args, "exclude") or None,
+            )
+            if out_fmt == "text":
+                return format_context_audit_text(rep)
+            payload = rep.to_sarif() if out_fmt == "sarif" else rep.to_dict()
+            return json.dumps(payload, ensure_ascii=False, indent=2)
 
         raise ValueError(f"Unknown tool: {name}")
 

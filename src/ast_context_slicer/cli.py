@@ -50,6 +50,7 @@ from ._version import __version__
 from .callees import find_callees, find_subclasses, format_callees_text, format_subclasses_text
 from .callers import find_callers, format_callers_text
 from .cli_parser import build_parser
+from .context_guard import audit_context_paths, format_context_audit_text, sanitize_context_text
 from .cross_deps import slice_with_cross_imports
 from .dead_code import find_dead_symbols, format_dead_code_text
 from .diff_budget import estimate_tokens, pack_results_to_budget, run_git_diff, slice_from_diff
@@ -151,6 +152,22 @@ def _run_graph_commands(args: argparse.Namespace) -> int | None:
         else:
             print(format_import_graph_text(rep, cycles_only=cycles_only))
         return 2 if (getattr(args, "fail_on_cycles", False) and rep.runtime_cycles) else 0
+
+    if getattr(args, "audit_context", False) or getattr(args, "fail_on_injection", False):
+        root_dir = _resolve_graph_root(args.root, args.paths)
+        rep = audit_context_paths(
+            args.paths or ["."],
+            root=root_dir,
+            glob_pattern=args.glob or None,
+            exclude=args.exclude,
+        )
+        if getattr(args, "sarif", False):
+            print(json.dumps(rep.to_sarif(), ensure_ascii=False, indent=2))
+        elif args.json or args.manifest:
+            print(json.dumps(rep.to_dict(), ensure_ascii=False, indent=2))
+        else:
+            print(format_context_audit_text(rep))
+        return 2 if (getattr(args, "fail_on_injection", False) and rep.blocked) else 0
 
     if getattr(args, "dead_code", False) or getattr(args, "fail_on_dead", False):
         root_dir = _resolve_graph_root(args.root, args.paths)  # type: ignore[attr-defined]
@@ -300,6 +317,8 @@ def main(argv: list[str] | None = None) -> int:
         or args.fail_on_cycles
         or args.dead_code
         or args.fail_on_dead
+        or args.audit_context
+        or args.fail_on_injection
         or args.diff_impact is not None
     )
     if not args.paths and not diff_mode and not graph_mode:
@@ -397,6 +416,25 @@ def main(argv: list[str] | None = None) -> int:
     if not results:
         print("Error: No matching source files found.", file=sys.stderr)
         return 1
+
+    if getattr(args, "sanitize_context", False):
+        sanitized_results: list[SliceResult] = []
+        for res in results:
+            cleaned, sec_findings = sanitize_context_text(res.content, path=res.path)
+            if sec_findings:
+                rule_ids = ", ".join(sorted({f.rule_id for f in sec_findings}))
+                notice = f"# [ast-context-slicer] Sanitized {len(sec_findings)} covert injection(s): {rule_ids}\n"
+                cleaned = notice + cleaned
+            sanitized_results.append(
+                SliceResult(
+                    path=res.path,
+                    original_lines=res.original_lines,
+                    sliced_lines=len(cleaned.splitlines()),
+                    savings_percent=res.savings_percent,
+                    content=cleaned,
+                )
+            )
+        results = sanitized_results
 
     if args.max_tokens is not None:
         pack = pack_results_to_budget(

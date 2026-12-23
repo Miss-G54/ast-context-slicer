@@ -28,6 +28,7 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
                 "line_numbers": {"type": "boolean", "default": True},
                 "preserve_comments": {"type": "boolean", "default": False},
                 "unfold_hints": {"type": "boolean", "default": False},
+                "sanitize_context": {"type": "boolean", "default": False},
                 "max_tokens": {"type": "integer"},
             },
             "required": ["paths"],
@@ -67,6 +68,7 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
                 "line_numbers": {"type": "boolean", "default": True},
                 "preserve_comments": {"type": "boolean", "default": False},
                 "unfold_hints": {"type": "boolean", "default": False},
+                "sanitize_context": {"type": "boolean", "default": False},
                 "max_tokens": {"type": "integer"},
             },
         },
@@ -88,6 +90,7 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
                 "line_numbers": {"type": "boolean", "default": True},
                 "preserve_comments": {"type": "boolean", "default": False},
                 "unfold_hints": {"type": "boolean", "default": False},
+                "sanitize_context": {"type": "boolean", "default": False},
                 "max_tokens": {"type": "integer"},
             },
             "required": ["file_path"],
@@ -284,6 +287,11 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
                     "default": True,
                     "description": "Include local referenced symbols for incremental follow-up unfolding.",
                 },
+                "sanitize_context": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Neutralize invisible Trojan Source, Unicode Tag stego, ANSI, and covert HTML-comment injections.",
+                },
                 "format": {
                     "type": "string",
                     "enum": ["text", "json"],
@@ -346,6 +354,31 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
                 "format": {"type": "string", "enum": ["text", "json"], "default": "text"},
             },
             "required": ["symbol"],
+        },
+    },
+    {
+        "name": "audit_context_safety",
+        "description": (
+            "Audit source/documentation files for invisible BiDi Trojan Source (ACS-SEC-001), "
+            "Unicode Tag/Variation-Selector stego (ACS-SEC-002), ANSI/OSC 52 escapes (ACS-SEC-003), "
+            "and covert HTML-comment prompt injections (ACS-SEC-004), returning JSON, SARIF 2.1.0, or text."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Relative paths within workspace root (default ['.']).",
+                },
+                "glob": {"type": "string"},
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "format": {
+                    "type": "string",
+                    "enum": ["json", "sarif", "text"],
+                    "default": "json",
+                },
+            },
         },
     },
 ]

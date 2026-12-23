@@ -229,12 +229,27 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--sarif",
         action="store_true",
-        help="Emit SARIF 2.1.0 JSON report (supported with --dead-code)",
+        help="Emit SARIF 2.1.0 JSON report (supported with --dead-code and --audit-context)",
     )
     parser.add_argument(
         "--fail-on-dead",
         action="store_true",
         help="Exit with code 2 if unused symbols are detected (implies --dead-code)",
+    )
+    parser.add_argument(
+        "--audit-context",
+        action="store_true",
+        help="Audit source/doc files for invisible Trojan Source, Unicode Tag stego, ANSI, and covert HTML-comment injections (ACS-SEC-001..004)",
+    )
+    parser.add_argument(
+        "--fail-on-injection",
+        action="store_true",
+        help="Exit with code 2 if covert context injections are detected (implies --audit-context)",
+    )
+    parser.add_argument(
+        "--sanitize-context",
+        action="store_true",
+        help="Neutralize invisible BiDi/Unicode-Tag/ANSI stego and covert HTML-comment injections in sliced output",
     )
     parser.add_argument(
         "--diff-impact",
