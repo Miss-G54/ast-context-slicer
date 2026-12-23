@@ -252,6 +252,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="Neutralize invisible BiDi/Unicode-Tag/ANSI stego and covert HTML-comment injections in sliced output",
     )
     parser.add_argument(
+        "--rules",
+        action="store_true",
+        help="Print the canonical ACS-* security & dead-code rule catalog offline (combine with --json)",
+    )
+    parser.add_argument(
+        "--rule-category",
+        default="",
+        metavar="CAT",
+        help="Filter --rules output by category (e.g. context-safety, dead-code)",
+    )
+    parser.add_argument(
+        "--rule-severity",
+        default="",
+        metavar="SEV",
+        help="Filter --rules output by severity (e.g. critical, high, medium)",
+    )
+    parser.add_argument(
         "--diff-impact",
         nargs="?",
         const="",

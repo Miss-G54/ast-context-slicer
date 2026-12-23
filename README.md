@@ -88,6 +88,10 @@ ast-slice --dead-code --sarif --fail-on-dead src/ tests/
 ast-slice --audit-context --sarif --fail-on-injection src/ README.md
 ast-slice src/ --preserve-comments --sanitize-context -n
 
+# Inspect the canonical ACS-* rule catalog offline (text or JSON)
+ast-slice --rules
+ast-slice --rules --rule-category context-safety --json
+
 # Symbol references and blast-radius impact analysis
 ast-slice --references MyClass src/
 ast-slice --impact compute_tax --impact-depth 2 --json src/
@@ -149,6 +153,19 @@ focused = slice_python_code(
 blocks = unfold_python_symbols(source_code, ["Service.run"])
 report_text = slice_file("path/to/module.py", target="helper", include_header=True)
 ```
+
+## Rule Catalog (`ast-slice --rules`)
+
+`ast-context-slicer` exposes a canonical, AST-verified rule catalog (`ast-slice --rules [--rule-category CAT] [--rule-severity SEV] [--json]`, Python API `list_rules()` / `get_rule()` / `RULE_CATALOG`):
+
+| Rule ID | Category | Severity | Name | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `ACS-SEC-001` | `context-safety` | `critical` | `TrojanSourceBidiOverride` | BiDi Trojan Source control character override (CVE-2021-42574). |
+| `ACS-SEC-002` | `context-safety` | `critical` | `UnicodeTagSteganography` | Invisible Unicode Tag ASCII or Variation Selector steganography. |
+| `ACS-SEC-003` | `context-safety` | `high` | `TerminalAnsiEscapeSpoof` | Raw ANSI CSI or OSC 52 terminal escape sequence embedded in source. |
+| `ACS-SEC-004` | `context-safety` | `critical` | `CovertHtmlCommentInjection` | Unfenced HTML comment hiding covert agent override or bypass directive. |
+| `ACS-DEAD-001` | `dead-code` | `medium` | `UnreferencedPythonSymbol` | Unreferenced Python symbol with no external callers or imports. |
+| `ACS-DEAD-002` | `dead-code` | `medium` | `SelfRecursiveOrphanSymbol` | Self-recursive Python symbol with no external callers. |
 
 ## Measured Context Reduction
 

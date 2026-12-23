@@ -12,6 +12,7 @@ from typing import Any
 
 from ._version import __version__
 from .discovery import iter_source_files, read_source_text
+from .rule_catalog import DEAD_CODE_SARIF_RULES
 
 _IDENT_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
 _SCRIPT_ENTRY_RE = re.compile(r'^\s*[A-Za-z0-9_.-]+\s*=\s*["\'][^"\']+:([A-Za-z_][A-Za-z0-9_]*)["\']')
@@ -93,10 +94,7 @@ class DeadCodeReport:
             }
             for sym in self.dead_symbols
         ]
-        rules = [
-            {"id": "ACS-DEAD-001", "shortDescription": {"text": "Unreferenced Python symbol"}},
-            {"id": "ACS-DEAD-002", "shortDescription": {"text": "Self-recursive Python symbol with no external callers"}},
-        ]
+        rules = list(DEAD_CODE_SARIF_RULES)
         return {
             "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
             "version": "2.1.0",

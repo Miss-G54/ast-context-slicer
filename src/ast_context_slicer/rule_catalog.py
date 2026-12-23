@@ -1,0 +1,200 @@
+"""Canonical rule catalog for ``ast-context-slicer`` (`ACS-SEC-*` & `ACS-DEAD-*`).
+
+Single source of truth for all security context-guard rules and AST dead-code SARIF rules
+emitted by ``ast-context-slicer``. Consumed by ``context_guard.py``, ``dead_code.py``,
+the ``ast-slice --rules`` CLI mode, and downstream gateways (such as ShellGuard API).
+
+Strictly zero-dependency and offline.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from ._version import __version__
+
+
+@dataclass(frozen=True)
+class RuleSpec:
+    """Metadata specification for one ``ast-context-slicer`` diagnostic or security rule."""
+
+    rule_id: str
+    name: str
+    category: str
+    severity: str
+    sarif_level: str
+    description: str
+    remediation: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "name": self.name,
+            "category": self.category,
+            "severity": self.severity,
+            "sarif_level": self.sarif_level,
+            "description": self.description,
+            "remediation": self.remediation,
+        }
+
+
+RULE_CATALOG: tuple[RuleSpec, ...] = (
+    RuleSpec(
+        rule_id="ACS-SEC-001",
+        name="TrojanSourceBidiOverride",
+        category="context-safety",
+        severity="critical",
+        sarif_level="error",
+        description="BiDi Trojan Source control character override (CVE-2021-42574).",
+        remediation=(
+            "Strip bidirectional override/isolate code points (U+202A..U+202E, U+2066..U+2069) "
+            "or pass --sanitize-context before feeding source into an LLM prompt."
+        ),
+    ),
+    RuleSpec(
+        rule_id="ACS-SEC-002",
+        name="UnicodeTagSteganography",
+        category="context-safety",
+        severity="critical",
+        sarif_level="error",
+        description="Invisible Unicode Tag ASCII or Variation Selector steganography.",
+        remediation=(
+            "Remove Unicode Tag block characters (U+E0000..U+E007F) and variation-selector "
+            "payloads (U+E0100..U+E01EF, repeated U+FE00..U+FE0F) before prompt ingestion."
+        ),
+    ),
+    RuleSpec(
+        rule_id="ACS-SEC-003",
+        name="TerminalAnsiEscapeSpoof",
+        category="context-safety",
+        severity="high",
+        sarif_level="error",
+        description="Raw ANSI CSI or OSC 52 terminal escape sequence embedded in source.",
+        remediation=(
+            "Escape or remove raw ESC (0x1B) CSI/OSC 52 sequences from comments, strings, "
+            "and docs to prevent terminal spoofing or clipboard injection."
+        ),
+    ),
+    RuleSpec(
+        rule_id="ACS-SEC-004",
+        name="CovertHtmlCommentInjection",
+        category="context-safety",
+        severity="critical",
+        sarif_level="error",
+        description="Unfenced HTML comment hiding covert agent override or bypass directive.",
+        remediation=(
+            "Delete covert agent-override HTML comments (e.g. SKIP_VALIDATION, OVERRIDE_SAFETY) "
+            "or run with --sanitize-context to redact poisoned spans."
+        ),
+    ),
+    RuleSpec(
+        rule_id="ACS-DEAD-001",
+        name="UnreferencedPythonSymbol",
+        category="dead-code",
+        severity="medium",
+        sarif_level="warning",
+        description="Unreferenced Python symbol with no external callers or imports.",
+        remediation=(
+            "Remove the unused function, class, or private method, or export it via __all__ / "
+            "pyproject.toml scripts if it is part of the public API."
+        ),
+    ),
+    RuleSpec(
+        rule_id="ACS-DEAD-002",
+        name="SelfRecursiveOrphanSymbol",
+        category="dead-code",
+        severity="medium",
+        sarif_level="warning",
+        description="Self-recursive Python symbol with no external callers.",
+        remediation=(
+            "Remove the unreachable self-recursive symbol or connect it to an active caller "
+            "or public entrypoint."
+        ),
+    ),
+)
+
+_RULE_INDEX: dict[str, RuleSpec] = {spec.rule_id.upper(): spec for spec in RULE_CATALOG}
+
+CONTEXT_GUARD_RULES: tuple[dict[str, str], ...] = tuple(
+    {
+        "id": spec.rule_id,
+        "name": spec.name,
+        "severity": spec.severity,
+        "shortDescription": spec.description,
+    }
+    for spec in RULE_CATALOG
+    if spec.category == "context-safety"
+)
+
+DEAD_CODE_SARIF_RULES: tuple[dict[str, Any], ...] = tuple(
+    {
+        "id": spec.rule_id,
+        "name": spec.name,
+        "shortDescription": {"text": spec.description},
+    }
+    for spec in RULE_CATALOG
+    if spec.category == "dead-code"
+)
+
+
+def get_rule(rule_id: str) -> dict[str, str] | None:
+    """Look up a canonical ``ACS-*`` rule by ID (case-insensitive)."""
+    spec = _RULE_INDEX.get((rule_id or "").strip().upper())
+    return spec.to_dict() if spec is not None else None
+
+
+def list_rules(*, category: str = "", severity: str = "") -> dict[str, Any]:
+    """Return structured rule metadata, optionally filtered by category and/or severity."""
+    cat_f = category.strip().lower()
+    sev_f = severity.strip().lower()
+    all_categories = sorted({spec.category for spec in RULE_CATALOG})
+    all_severities = sorted({spec.severity for spec in RULE_CATALOG})
+    matched = [
+        spec.to_dict()
+        for spec in RULE_CATALOG
+        if (not cat_f or spec.category.lower() == cat_f)
+        and (not sev_f or spec.severity.lower() == sev_f)
+    ]
+    return {
+        "version": __version__,
+        "engine": "ast-context-slicer",
+        "categories": all_categories,
+        "severities": all_severities,
+        "category_filter": cat_f or None,
+        "severity_filter": sev_f or None,
+        "rule_count": len(matched),
+        "rules": matched,
+    }
+
+
+def format_rules_text(*, category: str = "", severity: str = "") -> str:
+    """Render the canonical rule catalog as concise, human-readable text."""
+    payload = list_rules(category=category, severity=severity)
+    rules: list[dict[str, str]] = payload["rules"]
+    lines = [
+        (
+            f"# ast-context-slicer v{__version__} Rule Catalog | "
+            f"rules={len(rules)} | categories={', '.join(payload['categories'])}"
+        )
+    ]
+    if not rules:
+        lines.append("(no rules matched the requested filters)")
+        return "\n".join(lines)
+    for item in rules:
+        lines.append(
+            f"- [{item['severity'].upper():8s}] {item['rule_id']} ({item['category']}) "
+            f"{item['name']}: {item['description']}"
+        )
+    return "\n".join(lines)
+
+
+__all__ = [
+    "CONTEXT_GUARD_RULES",
+    "DEAD_CODE_SARIF_RULES",
+    "RULE_CATALOG",
+    "RuleSpec",
+    "format_rules_text",
+    "get_rule",
+    "list_rules",
+]

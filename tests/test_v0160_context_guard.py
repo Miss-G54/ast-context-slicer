@@ -20,7 +20,8 @@ from ast_context_slicer.cli import main as cli_main
 
 
 def test_version_and_all_four_acs_sec_rules() -> None:
-    assert __version__ == "0.16.0"
+    semver = tuple(int(part) for part in __version__.split(".")[:3])
+    assert semver >= (0, 16, 0)
 
     # ACS-SEC-001: BiDi Trojan Source (CVE-2021-42574)
     bidi_src = 'def is_admin(role: str) -> bool:\n    # \u202eCheck admin\n    return role == "user"\n'

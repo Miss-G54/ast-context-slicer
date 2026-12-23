@@ -2,75 +2,26 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Protocol, TypeVar
-
-
-class _DictableHit(Protocol):
-    def to_dict(self) -> dict[str, Any]: ...
-
-
-_HitT = TypeVar("_HitT", bound=_DictableHit)
-
-
-def _emit_symbol_hits(
-    args: argparse.Namespace,
-    flag_val: str,
-    label_key: str,
-    finder: Callable[..., Sequence[_HitT]],
-    formatter: Callable[[str, Sequence[_HitT]], str],
-    out_key: str,
-) -> int:
-    root_dir = _resolve_graph_root(args.root, args.paths)
-    hits = finder(
-        args.paths or ["."],
-        flag_val,
-        root=root_dir,
-        glob_pattern=args.glob or "*.py",
-        exclude=args.exclude,
-    )
-    if args.json or args.manifest:
-        print(
-            json.dumps(
-                {label_key: flag_val, "count": len(hits), out_key: [h.to_dict() for h in hits]},
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
-    else:
-        print(formatter(flag_val, hits))
-    return 0
 
 from ._version import __version__
-from .callees import find_callees, find_subclasses, format_callees_text, format_subclasses_text
-from .callers import find_callers, format_callers_text
+from .cli_graph_commands import _resolve_graph_root, _run_graph_commands
 from .cli_parser import build_parser
-from .context_guard import audit_context_paths, format_context_audit_text, sanitize_context_text
+from .context_guard import sanitize_context_text
 from .cross_deps import slice_with_cross_imports
-from .dead_code import find_dead_symbols, format_dead_code_text
 from .diff_budget import estimate_tokens, pack_results_to_budget, run_git_diff, slice_from_diff
-from .diff_impact import analyze_diff_impact, format_diff_impact_text
-from .impact import analyze_impact, format_impact_text
-from .import_graph import analyze_import_graph, format_import_graph_text
 from .mcp_server import serve_stdio
-from .references import find_references, format_references_text
+from .rule_catalog import format_rules_text, list_rules
 from .slicer import (
     SliceResult,
     extract_symbols,
     extract_symbols_from_paths,
     format_slice_header,
     slice_paths,
-)
-from .symbol_nav import (
-    find_definitions,
-    format_definitions_text,
-    format_navigation_text,
-    navigate_symbol,
 )
 
 
@@ -112,14 +63,6 @@ def _build_manifest_payload(results: Sequence[SliceResult]) -> dict[str, object]
     }
 
 
-def _resolve_graph_root(explicit_root: str | None, paths: Sequence[str]) -> Path:
-    if explicit_root:
-        return Path(explicit_root).resolve()
-    if len(paths) == 1 and Path(paths[0]).is_dir():
-        return Path(paths[0]).resolve()
-    return Path.cwd()
-
-
 def _validate_positive_flags(args: object) -> str | None:
     for flag, val in (
         ("--max-tokens", getattr(args, "max_tokens", None)),
@@ -133,165 +76,21 @@ def _validate_positive_flags(args: object) -> str | None:
     return None
 
 
-def _run_graph_commands(args: argparse.Namespace) -> int | None:
-    if (
-        getattr(args, "import_graph", False)
-        or getattr(args, "cycles_only", False)
-        or getattr(args, "fail_on_cycles", False)
-    ):
-        root_dir = _resolve_graph_root(args.root, args.paths)  # type: ignore[attr-defined]
-        rep = analyze_import_graph(
-            args.paths or ["."],  # type: ignore[attr-defined]
-            root=root_dir,
-            glob_pattern=args.glob or "*.py",  # type: ignore[attr-defined]
-            exclude=args.exclude,  # type: ignore[attr-defined]
-        )
-        cycles_only = bool(getattr(args, "cycles_only", False))
-        if args.json or args.manifest:  # type: ignore[attr-defined]
-            print(json.dumps(rep.to_dict(cycles_only=cycles_only), ensure_ascii=False, indent=2))
-        else:
-            print(format_import_graph_text(rep, cycles_only=cycles_only))
-        return 2 if (getattr(args, "fail_on_cycles", False) and rep.runtime_cycles) else 0
-
-    if getattr(args, "audit_context", False) or getattr(args, "fail_on_injection", False):
-        root_dir = _resolve_graph_root(args.root, args.paths)
-        rep = audit_context_paths(
-            args.paths or ["."],
-            root=root_dir,
-            glob_pattern=args.glob or None,
-            exclude=args.exclude,
-        )
-        if getattr(args, "sarif", False):
-            print(json.dumps(rep.to_sarif(), ensure_ascii=False, indent=2))
-        elif args.json or args.manifest:
-            print(json.dumps(rep.to_dict(), ensure_ascii=False, indent=2))
-        else:
-            print(format_context_audit_text(rep))
-        return 2 if (getattr(args, "fail_on_injection", False) and rep.blocked) else 0
-
-    if getattr(args, "dead_code", False) or getattr(args, "fail_on_dead", False):
-        root_dir = _resolve_graph_root(args.root, args.paths)  # type: ignore[attr-defined]
-        rep = find_dead_symbols(
-            args.paths or ["."],  # type: ignore[attr-defined]
-            root=root_dir,
-            glob_pattern=args.glob or "*.py",  # type: ignore[attr-defined]
-            exclude=args.exclude,  # type: ignore[attr-defined]
-            include_exports=bool(getattr(args, "include_exports", False)),
-            include_methods=bool(getattr(args, "include_methods", False)),
-            min_confidence=str(getattr(args, "dead_confidence", "medium") or "medium"),
-        )
-        if getattr(args, "sarif", False):
-            print(json.dumps(rep.to_sarif(), ensure_ascii=False, indent=2))
-        elif args.json or args.manifest:  # type: ignore[attr-defined]
-            print(json.dumps(rep.to_dict(), ensure_ascii=False, indent=2))
-        else:
-            print(format_dead_code_text(rep))
-        return 2 if (getattr(args, "fail_on_dead", False) and rep.dead_symbols) else 0
-
-    if getattr(args, "diff_impact", None) is not None:
-        raw_ref = args.diff_impact or None  # type: ignore[attr-defined]
-        raw_paths = list(args.paths)  # type: ignore[attr-defined]
-        if not raw_paths and raw_ref and Path(raw_ref).exists():
-            raw_paths = [raw_ref]
-            raw_ref = None
-        target_root = args.root or (raw_paths[0] if raw_paths else ".")  # type: ignore[attr-defined]
-        diff_text = (
-            sys.stdin.read()
-            if getattr(args, "diff_stdin", False)
-            else run_git_diff(root=target_root, ref=raw_ref)
-        )
-        rep = analyze_diff_impact(
-            diff_text,
-            root=target_root,
-            search_paths=raw_paths or [target_root],
-            depth=args.impact_depth,  # type: ignore[attr-defined]
-            exclude=args.exclude,  # type: ignore[attr-defined]
-        )
-        if args.json or args.manifest:  # type: ignore[attr-defined]
-            print(json.dumps(rep.to_dict(), ensure_ascii=False, indent=2))
-        else:
-            print(format_diff_impact_text(rep))
-        return 0
-
-    if getattr(args, "impact", None):
-        root_dir = _resolve_graph_root(args.root, args.paths)  # type: ignore[attr-defined]
-        rep = analyze_impact(
-            args.paths or ["."],  # type: ignore[attr-defined]
-            args.impact,  # type: ignore[attr-defined]
-            root=root_dir,
-            glob_pattern=args.glob or "*.py",  # type: ignore[attr-defined]
-            exclude=args.exclude,  # type: ignore[attr-defined]
-            depth=args.impact_depth,  # type: ignore[attr-defined]
-        )
-        if args.json or args.manifest:  # type: ignore[attr-defined]
-            print(json.dumps(rep.to_dict(), ensure_ascii=False, indent=2))
-        else:
-            print(format_impact_text(rep))
-        return 0
-
-    if getattr(args, "define", None):
-        root_dir = _resolve_graph_root(args.root, args.paths)
-        defs = find_definitions(
-            args.paths or ["."],
-            args.define,
-            root=root_dir,
-            glob_pattern=args.glob or None,
-            exclude=args.exclude,
-            kind=getattr(args, "kind", None),
-            limit=max(1, int(getattr(args, "nav_limit", 20) or 20)),
-        )
-        if args.json or args.manifest:
-            print(
-                json.dumps(
-                    {"query": args.define, "count": len(defs), "definitions": [d.to_dict() for d in defs]},
-                    ensure_ascii=False,
-                    indent=2,
-                )
-            )
-        else:
-            print(format_definitions_text(args.define, defs))
-        return 0
-
-    if getattr(args, "navigate", None):
-        root_dir = _resolve_graph_root(args.root, args.paths)
-        lim = max(1, int(getattr(args, "nav_limit", 20) or 20))
-        dossier = navigate_symbol(
-            args.paths or ["."],
-            args.navigate,
-            root=root_dir,
-            glob_pattern=args.glob or None,
-            exclude=args.exclude,
-            max_defs=min(lim, 10),
-            max_refs=lim,
-            include_body=bool(getattr(args, "show_body", False)),
-        )
-        if args.json or args.manifest:
-            print(json.dumps(dossier.to_dict(), ensure_ascii=False, indent=2))
-        else:
-            print(format_navigation_text(dossier))
-        return 0
-
-    if args.callers:
-        return _emit_symbol_hits(args, args.callers, "symbol", find_callers, format_callers_text, "callers")
-    if args.callees:
-        return _emit_symbol_hits(args, args.callees, "symbol", find_callees, format_callees_text, "callees")
-    if args.subclasses:
-        return _emit_symbol_hits(
-            args, args.subclasses, "base_class", find_subclasses, format_subclasses_text, "subclasses"
-        )
-    if args.references:
-        return _emit_symbol_hits(
-            args, args.references, "symbol", find_references, format_references_text, "references"
-        )
-    return None
-
-
 def main(argv: list[str] | None = None) -> int:
     """Run the ``ast-slice`` CLI and return a process exit code."""
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.mcp:
         return serve_stdio(root=args.root or ".")
+
+    if getattr(args, "rules", False):
+        cat = str(getattr(args, "rule_category", "") or "")
+        sev = str(getattr(args, "rule_severity", "") or "")
+        if args.json or args.manifest:
+            print(json.dumps(list_rules(category=cat, severity=sev), ensure_ascii=False, indent=2))
+        else:
+            print(format_rules_text(category=cat, severity=sev))
+        return 0
 
     flag_err = _validate_positive_flags(args)
     if flag_err:
@@ -423,7 +222,10 @@ def main(argv: list[str] | None = None) -> int:
             cleaned, sec_findings = sanitize_context_text(res.content, path=res.path)
             if sec_findings:
                 rule_ids = ", ".join(sorted({f.rule_id for f in sec_findings}))
-                notice = f"# [ast-context-slicer] Sanitized {len(sec_findings)} covert injection(s): {rule_ids}\n"
+                notice = (
+                    f"# [ast-context-slicer] Sanitized {len(sec_findings)} "
+                    f"covert injection(s): {rule_ids}\n"
+                )
                 cleaned = notice + cleaned
             sanitized_results.append(
                 SliceResult(
@@ -480,7 +282,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     single_file_input = (
-        not diff_mode and len(args.paths) == 1 and Path(args.paths[0]).is_file() and len(results) == 1
+        not diff_mode
+        and len(args.paths) == 1
+        and Path(args.paths[0]).is_file()
+        and len(results) == 1
     )
     if args.json:
         payload = asdict(results[0]) if single_file_input else [asdict(r) for r in results]
@@ -495,7 +300,7 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-__all__ = ["_build_manifest_payload", "build_parser", "main"]
+__all__ = ["_build_manifest_payload", "_resolve_graph_root", "build_parser", "main"]
 
 
 if __name__ == "__main__":

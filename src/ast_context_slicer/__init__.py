@@ -64,6 +64,14 @@ from .import_graph import (
 )
 from .mcp_server import AstSlicerMcpServer, serve_stdio
 from .references import ReferenceHit, find_references, format_references_text
+from .rule_catalog import (
+    DEAD_CODE_SARIF_RULES,
+    RULE_CATALOG,
+    RuleSpec,
+    format_rules_text,
+    get_rule,
+    list_rules,
+)
 from .slicer import (
     OutlineTransformer,
     SliceResult,
@@ -93,6 +101,8 @@ from .unfolding import (
 
 __all__ = [
     "CONTEXT_GUARD_RULES",
+    "DEAD_CODE_SARIF_RULES",
+    "RULE_CATALOG",
     "AstSlicerMcpServer",
     "BudgetPack",
     "CalleeHit",
@@ -110,6 +120,7 @@ __all__ = [
     "ModuleMetrics",
     "OutlineTransformer",
     "ReferenceHit",
+    "RuleSpec",
     "SliceResult",
     "SubclassHit",
     "SymbolDefinition",
@@ -144,9 +155,12 @@ __all__ = [
     "format_import_graph_text",
     "format_navigation_text",
     "format_references_text",
+    "format_rules_text",
     "format_subclasses_text",
     "format_unfolded_text",
+    "get_rule",
     "iter_source_files",
+    "list_rules",
     "matches_exclude",
     "navigate_symbol",
     "pack_results_to_budget",
