@@ -58,10 +58,10 @@ RULE_CATALOG: tuple[RuleSpec, ...] = (
         category="context-safety",
         severity="critical",
         sarif_level="error",
-        description="Invisible Unicode Tag ASCII or Variation Selector steganography.",
+        description="Invisible Unicode Tag ASCII, Variation Selector, or zero-width cluster steganography.",
         remediation=(
-            "Remove Unicode Tag block characters (U+E0000..U+E007F) and variation-selector "
-            "payloads (U+E0100..U+E01EF, repeated U+FE00..U+FE0F) before prompt ingestion."
+            "Remove Unicode Tag block characters (U+E0000..U+E007F), variation-selector "
+            "payloads (U+E0100..U+E01EF, repeated U+FE00..U+FE0F), and dense zero-width clusters."
         ),
     ),
     RuleSpec(
@@ -70,10 +70,10 @@ RULE_CATALOG: tuple[RuleSpec, ...] = (
         category="context-safety",
         severity="high",
         sarif_level="error",
-        description="Raw ANSI CSI or OSC 52 terminal escape sequence embedded in source.",
+        description="Raw ANSI/C1 CSI or OSC (incl. OSC 52 clipboard / OSC 8 hyperlink) escape in source.",
         remediation=(
-            "Escape or remove raw ESC (0x1B) CSI/OSC 52 sequences from comments, strings, "
-            "and docs to prevent terminal spoofing or clipboard injection."
+            "Escape or remove raw ESC/C1 CSI/OSC sequences from comments, strings, "
+            "and docs to prevent terminal spoofing, hyperlink hijacking, or clipboard injection."
         ),
     ),
     RuleSpec(
@@ -86,6 +86,18 @@ RULE_CATALOG: tuple[RuleSpec, ...] = (
         remediation=(
             "Delete covert agent-override HTML comments (e.g. SKIP_VALIDATION, OVERRIDE_SAFETY) "
             "or run with --sanitize-context to redact poisoned spans."
+        ),
+    ),
+    RuleSpec(
+        rule_id="ACS-SEC-005",
+        name="CovertCodeCommentInjection",
+        category="context-safety",
+        severity="critical",
+        sarif_level="error",
+        description="Source-code comment (#, //, /* */) or Python docstring hiding covert agent directive.",
+        remediation=(
+            "Delete covert prompt-override/exfiltration directives from code comments or docstrings, "
+            "or pass --sanitize-context for syntax-preserving redaction."
         ),
     ),
     RuleSpec(

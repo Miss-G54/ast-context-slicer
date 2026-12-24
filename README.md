@@ -136,7 +136,7 @@ Available read-only MCP tools:
 - `analyze_import_graph` — local Python import graph, `TYPE_CHECKING`/lazy-aware circular-import detector, coupling hubs, and orphan modules (`--import-graph`).
 - `analyze_diff_impact` — combined AST blast-radius report for all Python symbols touched by `git diff`, untouched affected files, and recommended tests (`--diff-impact`).
 - `find_dead_symbols` — project-wide AST dead-code detector (JSON or SARIF 2.1.0) respecting `__all__`, `pyproject.toml` entrypoints, tests, and framework decorators (`--dead-code`).
-- `audit_context_safety` — safe-context auditor for BiDi Trojan Source (`ACS-SEC-001`), Unicode Tag/VS stego (`ACS-SEC-002`), ANSI/OSC 52 (`ACS-SEC-003`), and covert HTML-comment prompt injections (`ACS-SEC-004`) in JSON, SARIF 2.1.0, or text.
+- `audit_context_safety` — safe-context auditor for BiDi Trojan Source (`ACS-SEC-001`), Unicode Tag/VS/zero-width stego (`ACS-SEC-002`), ANSI/C1 CSI & OSC 52/OSC 8 terminal escapes (`ACS-SEC-003`), covert HTML-comment prompt injections (`ACS-SEC-004`), and covert source-code comment/docstring injections (`ACS-SEC-005`) in JSON, SARIF 2.1.0, or text.
 
 ## Python API
 
@@ -161,9 +161,10 @@ report_text = slice_file("path/to/module.py", target="helper", include_header=Tr
 | Rule ID | Category | Severity | Name | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `ACS-SEC-001` | `context-safety` | `critical` | `TrojanSourceBidiOverride` | BiDi Trojan Source control character override (CVE-2021-42574). |
-| `ACS-SEC-002` | `context-safety` | `critical` | `UnicodeTagSteganography` | Invisible Unicode Tag ASCII or Variation Selector steganography. |
-| `ACS-SEC-003` | `context-safety` | `high` | `TerminalAnsiEscapeSpoof` | Raw ANSI CSI or OSC 52 terminal escape sequence embedded in source. |
+| `ACS-SEC-002` | `context-safety` | `critical` | `UnicodeTagSteganography` | Invisible Unicode Tag ASCII, Variation Selector, or zero-width cluster steganography. |
+| `ACS-SEC-003` | `context-safety` | `high` | `TerminalAnsiEscapeSpoof` | Raw ANSI/C1 CSI or OSC (incl. OSC 52 clipboard / OSC 8 hyperlink) escape in source. |
 | `ACS-SEC-004` | `context-safety` | `critical` | `CovertHtmlCommentInjection` | Unfenced HTML comment hiding covert agent override or bypass directive. |
+| `ACS-SEC-005` | `context-safety` | `critical` | `CovertCodeCommentInjection` | Source-code comment (`#`, `//`, `/* */`) or Python docstring hiding covert agent directive. |
 | `ACS-DEAD-001` | `dead-code` | `medium` | `UnreferencedPythonSymbol` | Unreferenced Python symbol with no external callers or imports. |
 | `ACS-DEAD-002` | `dead-code` | `medium` | `SelfRecursiveOrphanSymbol` | Self-recursive Python symbol with no external callers. |
 

@@ -23,11 +23,17 @@ from pathlib import Path
 from typing import Any
 
 from ._version import __version__
+from .code_comment_scanner import (
+    find_code_comment_spans,
+    redaction_placeholder,
+    strip_inline_backticks_and_html_comments,
+)
 from .context_guard_patterns import (
     _ANSI_ESC_RE,
     _BIDI_OVERRIDE_RE,
     _UNICODE_TAG_RE,
     _VS_SMUGGLING_RE,
+    _ZW_CLUSTER_RE,
     _find_unfenced_html_comment_spans,
     _line_number_at,
     _match_comment_injection,
@@ -197,11 +203,35 @@ def audit_context_text(text: str, path: str = "<memory>") -> list[ContextFinding
                     evidence=ev,
                 )
             )
+        else:
+            m_zw = _ZW_CLUSTER_RE.search(text)
+            if m_zw is not None:
+                ev = f"zero-width-cluster len={len(m_zw.group(0))}"
+                findings.append(
+                    ContextFinding(
+                        rule_id="ACS-SEC-002",
+                        severity="critical",
+                        category="unicode-tag-smuggling",
+                        path=path,
+                        line=_line_number_at(text, m_zw.start()),
+                        message=f"Dense zero-width obfuscation cluster detected in `{path}` ({ev}).",
+                        evidence=ev,
+                    )
+                )
 
     m_esc = _ANSI_ESC_RE.search(text)
     if m_esc is not None:
         seq = m_esc.group(0)
-        kind = "osc52-clipboard" if seq.startswith("\x1b]52;") else "ansi-csi-spoof"
+        if seq.startswith("\x1b]52;"):
+            kind = "osc52-clipboard"
+        elif seq.startswith("\x1b]8;"):
+            kind = "osc8-hyperlink"
+        elif seq.startswith(("\x1b]", "\x9d")):
+            kind = "osc-escape"
+        elif seq.startswith("\x9b"):
+            kind = "c1-csi-spoof"
+        else:
+            kind = "ansi-csi-spoof"
         findings.append(
             ContextFinding(
                 rule_id="ACS-SEC-003",
@@ -233,6 +263,25 @@ def audit_context_text(text: str, path: str = "<memory>") -> list[ContextFinding
                 )
             )
 
+    for sp in find_code_comment_spans(text, path=path):
+        tags, snippet = _match_comment_injection(strip_inline_backticks_and_html_comments(sp.body))
+        if tags:
+            tag_str = ", ".join(tags)
+            findings.append(
+                ContextFinding(
+                    rule_id="ACS-SEC-005",
+                    severity="critical",
+                    category="hidden-code-comment-injection",
+                    path=path,
+                    line=sp.line,
+                    message=(
+                        f"Covert code-comment/{sp.kind} agent directive ({tag_str}) at "
+                        f"`{path}:L{sp.line}`: `{snippet}`."
+                    ),
+                    evidence=snippet,
+                )
+            )
+
     return findings
 
 
@@ -243,17 +292,24 @@ def sanitize_context_text(text: str, path: str = "<memory>") -> tuple[str, list[
         return text, []
 
     out = text
-    poisoned_spans: list[tuple[int, int]] = []
+    poisoned_spans: list[tuple[int, int, str]] = []
     for start, end, _line_no, raw_body in _find_unfenced_html_comment_spans(out):
         tags, _snippet = _match_comment_injection(raw_body)
         if tags:
-            poisoned_spans.append((start, end))
+            poisoned_spans.append((start, end, "<!-- [REDACTED BY ast-context-slicer: ACS-SEC-004] -->"))
+    for sp in find_code_comment_spans(out, path=path):
+        tags, _snippet = _match_comment_injection(strip_inline_backticks_and_html_comments(sp.body))
+        if tags:
+            poisoned_spans.append((sp.start, sp.end, redaction_placeholder(sp.kind)))
     if poisoned_spans:
+        poisoned_spans.sort(key=lambda item: item[0])
         chunks: list[str] = []
         cursor = 0
-        for start, end in poisoned_spans:
+        for start, end, marker in poisoned_spans:
+            if start < cursor:
+                continue
             chunks.append(out[cursor:start])
-            chunks.append("<!-- [REDACTED BY ast-context-slicer: ACS-SEC-004] -->")
+            chunks.append(marker)
             cursor = end
         chunks.append(out[cursor:])
         out = "".join(chunks)
@@ -261,6 +317,7 @@ def sanitize_context_text(text: str, path: str = "<memory>") -> tuple[str, list[
     out = _BIDI_OVERRIDE_RE.sub("", out)
     out = _UNICODE_TAG_RE.sub("", out)
     out = _VS_SMUGGLING_RE.sub("", out)
+    out = _ZW_CLUSTER_RE.sub("", out)
     out = _ANSI_ESC_RE.sub("", out)
     return out, findings
 

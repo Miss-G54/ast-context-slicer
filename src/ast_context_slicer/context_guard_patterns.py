@@ -11,7 +11,13 @@ _MAX_SCAN_COMMENT_CHARS = 65536
 _BIDI_OVERRIDE_RE = re.compile(r"[\u202a-\u202e\u2066-\u2069]")
 _UNICODE_TAG_RE = re.compile(r"[\U000e0000-\U000e007f]+")
 _VS_SMUGGLING_RE = re.compile(r"[\U000e0100-\U000e01ef]+|[\ufe00-\ufe0f]{2,}")
-_ANSI_ESC_RE = re.compile(r"\x1b\]52;[^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-9;?]*[A-HJKSTfm]")
+_ZW_CLUSTER_RE = re.compile(r"[\u200b-\u200f\u2060\ufeff\u00ad]{3,}")
+_ANSI_ESC_RE = re.compile(
+    r"\x1b\][^\x07\x1b]{0,512}(?:\x07|\x1b\\)?"
+    r"|\x1b\[[0-9;?]{0,32}[A-Za-z]"
+    r"|\x9b[0-9;?]{0,32}[A-Za-z]"
+    r"|\x9d[^\x07\x9c]{0,512}\x9c?"
+)
 _INVISIBLE_STRIP_RE = re.compile(
     r"[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u034f\U000e0000-\U000e007f]"
 )
@@ -216,6 +222,7 @@ __all__ = [
     "_BIDI_OVERRIDE_RE",
     "_UNICODE_TAG_RE",
     "_VS_SMUGGLING_RE",
+    "_ZW_CLUSTER_RE",
     "_find_unfenced_html_comment_spans",
     "_line_number_at",
     "_match_comment_injection",
