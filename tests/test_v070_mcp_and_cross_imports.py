@@ -170,6 +170,8 @@ def test_mcp_server_tools_and_security_jail(tmp_path: Path) -> None:
         "find_definition",
         "navigate_symbol",
         "audit_context_safety",
+        "interrogate_target",
+        "read_selected_spans",
     }
 
     # 1. slice_context with exclude & max_tokens

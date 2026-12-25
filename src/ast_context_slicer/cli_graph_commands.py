@@ -17,6 +17,12 @@ from .diff_budget import run_git_diff
 from .diff_impact import analyze_diff_impact, format_diff_impact_text
 from .impact import analyze_impact, format_impact_text
 from .import_graph import analyze_import_graph, format_import_graph_text
+from .interrogate import (
+    format_interrogation_text,
+    format_selective_read_text,
+    interrogate_paths,
+    read_selected_spans,
+)
 from .references import find_references, format_references_text
 from .symbol_nav import (
     find_definitions,
@@ -210,6 +216,47 @@ def _run_graph_commands(args: argparse.Namespace) -> int | None:
             print(json.dumps(dossier.to_dict(), ensure_ascii=False, indent=2))
         else:
             print(format_navigation_text(dossier))
+        return 0
+
+    if getattr(args, "interrogate", False):
+        root_dir = _resolve_graph_root(args.root, args.paths)
+        cards = interrogate_paths(
+            args.paths or ["."],
+            root=root_dir,
+            glob_pattern=args.glob or None,
+            exclude=args.exclude,
+            query=getattr(args, "interrogate_query", None),
+        )
+        if args.json or args.manifest:
+            payload: object = cards[0].to_dict() if len(args.paths) == 1 and Path(args.paths[0]).is_file() and len(cards) == 1 else [c.to_dict() for c in cards]
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            print(format_interrogation_text(cards))
+        return 0
+
+    if getattr(args, "read_handles", None):
+        if len(args.paths) != 1 or not Path(args.paths[0]).is_file():
+            print("Error: --read-handles requires exactly one existing file path.", file=sys.stderr)
+            return 1
+        raw_handles: list[str] = []
+        for item in args.read_handles:
+            raw_handles.extend(part.strip() for part in str(item).split(",") if part.strip())
+        try:
+            res = read_selected_spans(
+                args.paths[0],
+                raw_handles,
+                root=_resolve_graph_root(args.root, args.paths),
+                max_tokens=args.max_tokens,
+                sanitize_context=bool(getattr(args, "sanitize_context", False)),
+                line_numbers=bool(getattr(args, "line_numbers", False)) or True,
+            )
+        except (OSError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        if args.json or args.manifest:
+            print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
+        else:
+            print(format_selective_read_text(res))
         return 0
 
     if args.callers:

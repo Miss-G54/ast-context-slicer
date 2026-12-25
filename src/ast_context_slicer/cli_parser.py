@@ -295,6 +295,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="Read unified diff from stdin and auto-expand only touched symbols",
     )
     parser.add_argument(
+        "--interrogate",
+        action="store_true",
+        help="ITR Phase 1: emit compact structural observation cards with typed handles before reading raw content",
+    )
+    parser.add_argument(
+        "--interrogate-query",
+        default=None,
+        metavar="QUERY",
+        help="Optional keyword focus to rank recommended_reads first during --interrogate",
+    )
+    parser.add_argument(
+        "--read-handles",
+        action="append",
+        default=None,
+        metavar="HANDLE",
+        help="ITR Phase 2: selectively read handles (sym:, span:L1-L20, json:a.b, sec:Heading); repeatable or comma-separated",
+    )
+    parser.add_argument(
         "--max-tokens",
         type=int,
         default=None,

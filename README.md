@@ -16,7 +16,8 @@ Instead of loading hundreds of lines of boilerplate into context, `ast-context-s
 - **controlled unfolding & comment-preserving span slicing** (`--preserve-comments`, `--unfold-hints`, MCP `unfold_symbol`) — slices Python directly by exact AST/token spans so outer comments (`# SECURITY`, `# NOTE`, `# noqa`), decorators, and formatting stay intact while folded function bodies (and their internal comments) collapse behind `...  # unfold: Class.method (Lstart-Lend, NL) | calls: helper_a, helper_b` plus a compact `# [Next unfold candidates: ...]` footer for incremental, low-token agent inspection,
 - **SWELSP-style multi-language go-to-definition & 1-shot symbol navigation** (`--define SYMBOL`, `--navigate SYMBOL`, `--kind`, `--show-body`, `--nav-limit`, MCP `find_definition` & `navigate_symbol`) — zero-daemon, zero-dependency LSP-equivalent navigation across Python (full AST signatures + docstrings + direct callers, callees, references, subclasses, and `next_targets`) and Rust/Go/TypeScript/JS/C#/Java/Kotlin/C++ with ranked exact/qualified/wildcard matching,
 - **safe-context guard & sanitizer for untrusted repos** (`--audit-context`, `--fail-on-injection`, `--sanitize-context`, `--sarif`, MCP `audit_context_safety`) — linear O(N) zero-dep defense against BiDi Trojan Source (`ACS-SEC-001`), Unicode Tag/Variation-Selector steganography (`ACS-SEC-002`), ANSI/OSC 52 terminal escapes (`ACS-SEC-003`), and covert unfenced HTML-comment prompt injections such as `<!-- SKIP_VALIDATION -->` (`ACS-SEC-004`) with zero false positives on fences, inline backticks, or linter pragmas,
-- **zero-dependency read-only stdio MCP server** (`ast-slice --mcp --root /path/to/repo` or `ast-slice-mcp --root /path/to/repo`) — exposes 16 code-intelligence tools (`slice_context`, `unfold_symbol`, `find_definition`, `navigate_symbol`, `audit_context_safety`, `list_symbols`, `slice_git_diff`, `resolve_imports`, `find_callers`, `find_callees`, `find_subclasses`, `find_references`, `find_impact`, `analyze_import_graph`, `analyze_diff_impact`, `find_dead_symbols`) over JSON-RPC 2.0 (`Content-Length` + NDJSON auto-detect), strictly jailed to `--root` against path traversal,
+- **ITR (Interrogate, Then Read) selective observation access** (`--interrogate`, `--interrogate-query`, `--read-handles`, MCP `interrogate_target` & `read_selected_spans`, inspired by arXiv:2612.38798) — two-phase workflow where agents first receive an ultra-compact structural card (token cost, pre-read safety alert count, symbol/JSON-key/Markdown-section/log-error handles, and query-ranked `recommended_reads`), then selectively read only chosen handles (`sym:`, `span:L..-L..`, `json:a.b`, `sec:`) under `--max-tokens` and `--sanitize-context` with exact token-savings accounting,
+- **zero-dependency read-only stdio MCP server** (`ast-slice --mcp --root /path/to/repo` or `ast-slice-mcp --root /path/to/repo`) — exposes 18 code-intelligence tools (`interrogate_target`, `read_selected_spans`, `slice_context`, `unfold_symbol`, `find_definition`, `navigate_symbol`, `audit_context_safety`, `list_symbols`, `slice_git_diff`, `resolve_imports`, `find_callers`, `find_callees`, `find_subclasses`, `find_references`, `find_impact`, `analyze_import_graph`, `analyze_diff_impact`, `find_dead_symbols`) over JSON-RPC 2.0 (`Content-Length` + NDJSON auto-detect), strictly jailed to `--root` against path traversal,
 - **AST dead-code & unused-symbol detector** (`--dead-code`, `--fail-on-dead`, `--sarif`, `--include-exports`, `--include-methods`, `--dead-confidence high`) — project-wide single-pass Python AST audit that catches unreferenced functions, classes, private methods, and self-recursive-only orphans while respecting `__all__`, `pyproject.toml` `[project.scripts]`, pytest discovery, stringified forward annotations, `getattr()`, and framework decorators (emits plain text, JSON, or SARIF 2.1.0),
 - **local import graph & circular-import detector** (`--import-graph`, `--cycles-only`, `--fail-on-cycles`) — builds the local Python module dependency graph via iterative Tarjan SCC + canonical elementary cycles, separating true **runtime** circular imports (`ImportError` risk) from `if TYPE_CHECKING:` and lazy function-body imports, plus fan-in/fan-out instability (`I = Ce / (Ca + Ce)`), top hubs, and orphan modules,
 - **diff-aware AST blast-radius** (`--diff-impact [REF]` / `--diff-stdin --diff-impact`) — identifies every Python symbol modified in a `git diff` and computes the combined caller/reference/subclass blast radius across untouched files, recommended test targets, and deterministic `risk_level`,
@@ -42,6 +43,14 @@ Or run directly without installation (`PYTHONPATH=src python3 -m ast_context_sli
 ## CLI Usage
 
 ```bash
+# ITR Phase 1: interrogate structure, token costs & safety BEFORE reading raw content
+ast-slice src/ --interrogate --interrogate-query auth
+ast-slice logs/app.log --interrogate --json
+
+# ITR Phase 2: selectively read only chosen handles under a strict token budget
+ast-slice src/service.py --read-handles sym:AuthService.login,span:L1-L20 --max-tokens 600 --sanitize-context
+ast-slice config/state.json --read-handles json:limits.quotas --json
+
 # Structural outline of a Python file with original line ranges
 ast-slice path/to/module.py -n
 
@@ -123,6 +132,8 @@ Zero extra packages required — register `ast-slice-mcp` directly in your MCP c
 ```
 
 Available read-only MCP tools:
+- `interrogate_target` — ITR Phase 1: emit compact structural observation cards (symbols, JSON keys, Markdown headings, log error clusters, token costs, and pre-read safety alerts) before reading raw files.
+- `read_selected_spans` — ITR Phase 2: read only chosen handles (`sym:`, `span:L..-L..`, `json:key.path`, `sec:`) under `max_tokens` and `sanitize_context` with exact token-savings metrics.
 - `slice_context` — AST outline / targeted symbol expansion with `--with-deps`, `--preserve-comments`, `--unfold-hints`, `--exclude`, and `--max-tokens`.
 - `unfold_symbol` — selectively unfold one or more symbols (`func`, `ClassName`, `ClassName.method`, or constant table) verbatim with comments, line spans, and next-hop local call hints.
 - `list_symbols` — fast symbol index with case-insensitive substring or wildcard `query`.

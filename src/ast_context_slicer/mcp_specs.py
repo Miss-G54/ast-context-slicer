@@ -382,3 +382,7 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
         },
     },
 ]
+
+from .interrogate_mcp import ITR_TOOLS_SCHEMA
+
+TOOLS_SCHEMA.extend(ITR_TOOLS_SCHEMA)

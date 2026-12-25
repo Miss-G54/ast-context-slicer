@@ -18,6 +18,7 @@ from .diff_budget import pack_results_to_budget, run_git_diff, slice_from_diff
 from .diff_impact import analyze_diff_impact
 from .impact import analyze_impact
 from .import_graph import analyze_import_graph
+from .interrogate_mcp import dispatch_itr_mcp_tool
 from .mcp_protocol import (
     parse_bool,
     parse_int,
@@ -327,6 +328,10 @@ def dispatch_mcp_tool(root: Path, name: str, args: dict[str, Any]) -> str:
             return format_context_audit_text(rep)
         payload = rep.to_sarif() if out_fmt == "sarif" else rep.to_dict()
         return json.dumps(payload, ensure_ascii=False, indent=2)
+
+    itr_out = dispatch_itr_mcp_tool(root, name, args)
+    if itr_out is not None:
+        return itr_out
 
     raise ValueError(f"Unknown tool: {name}")
 

@@ -144,11 +144,11 @@ def test_mcp_16th_tool_audit_context_safety_and_sanitize_flags(tmp_path: Path) -
     )
     srv = AstSlicerMcpServer(root=tmp_path)
 
-    # 16 tools exposed including audit_context_safety
+    # >=16 tools exposed including audit_context_safety
     list_resp = srv.handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     assert list_resp is not None
     tool_names = [t["name"] for t in list_resp["result"]["tools"]]
-    assert len(tool_names) == 16
+    assert len(tool_names) >= 16
     assert "audit_context_safety" in tool_names
 
     # audit_context_safety returns JSON & SARIF cleanly

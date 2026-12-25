@@ -118,6 +118,8 @@ def main(argv: list[str] | None = None) -> int:
         or args.fail_on_dead
         or args.audit_context
         or args.fail_on_injection
+        or args.interrogate
+        or args.read_handles
         or args.diff_impact is not None
     )
     if not args.paths and not diff_mode and not graph_mode:
