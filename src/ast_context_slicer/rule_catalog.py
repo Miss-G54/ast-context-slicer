@@ -101,6 +101,18 @@ RULE_CATALOG: tuple[RuleSpec, ...] = (
         ),
     ),
     RuleSpec(
+        rule_id="ACS-SEC-006",
+        name="CovertStructuredDataInjection",
+        category="context-safety",
+        severity="critical",
+        sarif_level="error",
+        description="JSON/JSONL, YAML, or TOML string value hiding covert agent prompt-override or exfiltration directive.",
+        remediation=(
+            "Remove covert prompt-override/exfiltration directives from structured config/log values, "
+            "or pass --sanitize-context for syntax-preserving redaction."
+        ),
+    ),
+    RuleSpec(
         rule_id="ACS-DEAD-001",
         name="UnreferencedPythonSymbol",
         category="dead-code",

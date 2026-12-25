@@ -40,6 +40,10 @@ from .context_guard_patterns import (
 )
 from .discovery import iter_source_files, read_source_text
 from .rule_catalog import CONTEXT_GUARD_RULES
+from .structured_context_scanner import (
+    find_structured_value_spans,
+    structured_redaction_placeholder,
+)
 
 __all__ = [
     "CONTEXT_GUARD_RULES",
@@ -282,6 +286,17 @@ def audit_context_text(text: str, path: str = "<memory>") -> list[ContextFinding
                 )
             )
 
+    for sp in find_structured_value_spans(text, path=path):
+        tags, snippet = _match_comment_injection(strip_inline_backticks_and_html_comments(sp.body))
+        if tags:
+            findings.append(
+                ContextFinding(
+                    rule_id="ACS-SEC-006", severity="critical", category="hidden-structured-data-injection",
+                    path=path, line=sp.line, evidence=snippet,
+                    message=f"Covert structured-data ({sp.kind}) directive ({', '.join(tags)}) at `{path}:L{sp.line}`: `{snippet}`.",
+                )
+            )
+
     return findings
 
 
@@ -301,6 +316,10 @@ def sanitize_context_text(text: str, path: str = "<memory>") -> tuple[str, list[
         tags, _snippet = _match_comment_injection(strip_inline_backticks_and_html_comments(sp.body))
         if tags:
             poisoned_spans.append((sp.start, sp.end, redaction_placeholder(sp.kind)))
+    for sp in find_structured_value_spans(out, path=path):
+        tags, _snippet = _match_comment_injection(strip_inline_backticks_and_html_comments(sp.body))
+        if tags:
+            poisoned_spans.append((sp.start, sp.end, structured_redaction_placeholder(sp.kind)))
     if poisoned_spans:
         poisoned_spans.sort(key=lambda item: item[0])
         chunks: list[str] = []

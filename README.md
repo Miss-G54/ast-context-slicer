@@ -147,7 +147,7 @@ Available read-only MCP tools:
 - `analyze_import_graph` — local Python import graph, `TYPE_CHECKING`/lazy-aware circular-import detector, coupling hubs, and orphan modules (`--import-graph`).
 - `analyze_diff_impact` — combined AST blast-radius report for all Python symbols touched by `git diff`, untouched affected files, and recommended tests (`--diff-impact`).
 - `find_dead_symbols` — project-wide AST dead-code detector (JSON or SARIF 2.1.0) respecting `__all__`, `pyproject.toml` entrypoints, tests, and framework decorators (`--dead-code`).
-- `audit_context_safety` — safe-context auditor for BiDi Trojan Source (`ACS-SEC-001`), Unicode Tag/VS/zero-width stego (`ACS-SEC-002`), ANSI/C1 CSI & OSC 52/OSC 8 terminal escapes (`ACS-SEC-003`), covert HTML-comment prompt injections (`ACS-SEC-004`), and covert source-code comment/docstring injections (`ACS-SEC-005`) in JSON, SARIF 2.1.0, or text.
+- `audit_context_safety` — safe-context auditor for BiDi Trojan Source (`ACS-SEC-001`), Unicode Tag/VS/zero-width stego (`ACS-SEC-002`), ANSI/C1 CSI & OSC 52/OSC 8 terminal escapes (`ACS-SEC-003`), covert HTML-comment prompt injections (`ACS-SEC-004`), covert source-code comment/docstring injections (`ACS-SEC-005`), and covert structured-data JSON/JSONL/YAML/TOML value injections (`ACS-SEC-006`) in JSON, SARIF 2.1.0, or text.
 
 ## Python API
 
@@ -176,6 +176,7 @@ report_text = slice_file("path/to/module.py", target="helper", include_header=Tr
 | `ACS-SEC-003` | `context-safety` | `high` | `TerminalAnsiEscapeSpoof` | Raw ANSI/C1 CSI or OSC (incl. OSC 52 clipboard / OSC 8 hyperlink) escape in source. |
 | `ACS-SEC-004` | `context-safety` | `critical` | `CovertHtmlCommentInjection` | Unfenced HTML comment hiding covert agent override or bypass directive. |
 | `ACS-SEC-005` | `context-safety` | `critical` | `CovertCodeCommentInjection` | Source-code comment (`#`, `//`, `/* */`) or Python docstring hiding covert agent directive. |
+| `ACS-SEC-006` | `context-safety` | `critical` | `CovertStructuredDataInjection` | JSON/JSONL, YAML, or TOML string value hiding covert agent prompt-override or exfiltration directive. |
 | `ACS-DEAD-001` | `dead-code` | `medium` | `UnreferencedPythonSymbol` | Unreferenced Python symbol with no external callers or imports. |
 | `ACS-DEAD-002` | `dead-code` | `medium` | `SelfRecursiveOrphanSymbol` | Self-recursive Python symbol with no external callers. |
 

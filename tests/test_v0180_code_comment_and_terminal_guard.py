@@ -19,7 +19,7 @@ _SRC_DIR = _REPO_ROOT / "src" / "ast_context_slicer"
 def test_v0180_version_and_acs_sec_005_in_catalog() -> None:
     semver = tuple(int(part) for part in __version__.split(".")[:3])
     assert semver >= (0, 18, 0)
-    assert len(RULE_CATALOG) == 7
+    assert len(RULE_CATALOG) == 8
     spec = get_rule("ACS-SEC-005")
     assert spec is not None
     assert spec["severity"] == "critical"
