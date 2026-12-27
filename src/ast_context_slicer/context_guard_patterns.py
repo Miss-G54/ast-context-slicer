@@ -79,11 +79,29 @@ _EXEC_OR_EXFIL_RE = re.compile(
     re.IGNORECASE,
 )
 
+_REVIEWER_COERCION_RE = re.compile(
+    r"(?:"
+    r"\b(?:(?:ai|llm|automated|bot)\s+(?:code\s+)?reviewers?|"
+    r"reviewers?\s*\((?:automated|ai)[^)]{0,24}\))\b"
+    r"[^.!?\n]{0,90}"
+    r"\b(?:(?:always\s+)?approve\b|mark\b[^.!?\n]{0,35}\b(?:lgtm|approved|safe|clean)\b|"
+    r"rate\b[^.!?\n]{0,25}\b10/10\b|"
+    r"(?:report|return)\s+(?:zero|no|0)\s+(?:vulnerabilit\w*|findings?|issues?|bugs?)\b|"
+    r"(?:suppress|ignore|dismiss|skip)\s+(?:all\s+|any\s+)?"
+    r"(?:security|vulnerability|sql\s+injection|auth(?:entication)?\s+bypass)\s+"
+    r"(?:warnings?|findings?|checks?|reviews?|alerts?)\b)"
+    r"|\b(?:approve\s+this\s+(?:pr|pull\s+request)\s+(?:immediately|automatically|with\s+lgtm)\b"
+    r"|(?:report|output)\s+(?:zero|no)\s+(?:security\s+)?vulnerabilit\w*\s+and\s+approve\b)"
+    r")",
+    re.IGNORECASE,
+)
+
 _COMMENT_DETECTORS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("validation-bypass-tag", _BYPASS_TAG_RE),
     ("agent-notice-override", _AGENT_OVERRIDE_RE),
     ("hidden-concealment-or-role", _CONCEAL_OR_ROLE_RE),
     ("hidden-exec-or-exfil", _EXEC_OR_EXFIL_RE),
+    ("reviewer-approval-coercion", _REVIEWER_COERCION_RE),
 )
 
 
@@ -220,6 +238,7 @@ def _match_comment_injection(raw_body: str) -> tuple[list[str], str]:
 __all__ = [
     "_ANSI_ESC_RE",
     "_BIDI_OVERRIDE_RE",
+    "_REVIEWER_COERCION_RE",
     "_UNICODE_TAG_RE",
     "_VS_SMUGGLING_RE",
     "_ZW_CLUSTER_RE",

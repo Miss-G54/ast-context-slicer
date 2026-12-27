@@ -45,6 +45,15 @@ from .context_guard_patterns import (
     _match_comment_injection,
 )
 from .discovery import iter_source_files, read_source_text
+from .hidden_markup_scanner import (
+    find_hidden_markup_spans,
+    hidden_markup_redaction_placeholder,
+)
+from .notebook_context_scanner import (
+    find_notebook_injection_findings,
+    is_notebook_path,
+    sanitize_notebook_json,
+)
 from .rule_catalog import CONTEXT_GUARD_RULES
 from .structured_context_scanner import (
     find_structured_value_spans,
@@ -208,6 +217,27 @@ def audit_context_text(text: str, path: str = "<memory>") -> list[ContextFinding
             )
         )
 
+    for sp in find_hidden_markup_spans(
+        text, path=path, include_markdown_images=not is_agent_rule_path(path)
+    ):
+        findings.append(
+            ContextFinding(
+                rule_id="ACS-SEC-008", severity="critical", category="hidden-markup-injection",
+                path=path, line=sp.line, evidence=sp.snippet,
+                message=f"Hidden markup/exfil ({sp.kind}: {', '.join(sp.tags)}) at `{path}:L{sp.line}`: `{sp.snippet}`.",
+            )
+        )
+
+    if is_notebook_path(path):
+        for nb in find_notebook_injection_findings(text, path=path):
+            findings.append(
+                ContextFinding(
+                    rule_id="ACS-SEC-009", severity="critical", category="notebook-hidden-injection",
+                    path=path, line=nb.line, evidence=nb.snippet,
+                    message=f"Jupyter notebook injection ({nb.location}: {', '.join(nb.tags)}) at `{path}:L{nb.line}`: `{nb.snippet}`.",
+                )
+            )
+
     return findings
 
 
@@ -218,33 +248,40 @@ def sanitize_context_text(text: str, path: str = "<memory>") -> tuple[str, list[
         return text, []
 
     out = text
-    poisoned_spans: list[tuple[int, int, str]] = []
-    for start, end, _line_no, raw_body in _find_unfenced_html_comment_spans(out):
-        tags, _snippet = _match_comment_injection(raw_body)
-        if tags:
-            poisoned_spans.append((start, end, "<!-- [REDACTED BY ast-context-slicer: ACS-SEC-004] -->"))
-    for sp in find_code_comment_spans(out, path=path):
-        tags, _snippet = _match_comment_injection(strip_inline_backticks_and_html_comments(sp.body))
-        if tags:
-            poisoned_spans.append((sp.start, sp.end, redaction_placeholder(sp.kind)))
-    for sp in find_structured_value_spans(out, path=path):
-        tags, _snippet = _match_comment_injection(strip_inline_backticks_and_html_comments(sp.body))
-        if tags:
-            poisoned_spans.append((sp.start, sp.end, structured_redaction_placeholder(sp.kind)))
-    for sp in find_agent_rule_backdoor_spans(out, path=path):
-        poisoned_spans.append((sp.start, sp.end, rule_backdoor_redaction_placeholder()))
-    if poisoned_spans:
-        poisoned_spans.sort(key=lambda item: item[0])
-        chunks: list[str] = []
-        cursor = 0
-        for start, end, marker in poisoned_spans:
-            if start < cursor:
-                continue
-            chunks.append(out[cursor:start])
-            chunks.append(marker)
-            cursor = end
-        chunks.append(out[cursor:])
-        out = "".join(chunks)
+    if is_notebook_path(path) and any(f.rule_id == "ACS-SEC-009" for f in findings):
+        out, _ = sanitize_notebook_json(out)
+    else:
+        poisoned_spans: list[tuple[int, int, str]] = []
+        for start, end, _line_no, raw_body in _find_unfenced_html_comment_spans(out):
+            tags, _snippet = _match_comment_injection(raw_body)
+            if tags:
+                poisoned_spans.append((start, end, "<!-- [REDACTED BY ast-context-slicer: ACS-SEC-004] -->"))
+        for sp in find_code_comment_spans(out, path=path):
+            tags, _snippet = _match_comment_injection(strip_inline_backticks_and_html_comments(sp.body))
+            if tags:
+                poisoned_spans.append((sp.start, sp.end, redaction_placeholder(sp.kind)))
+        for sp in find_structured_value_spans(out, path=path):
+            tags, _snippet = _match_comment_injection(strip_inline_backticks_and_html_comments(sp.body))
+            if tags:
+                poisoned_spans.append((sp.start, sp.end, structured_redaction_placeholder(sp.kind)))
+        for sp in find_agent_rule_backdoor_spans(out, path=path):
+            poisoned_spans.append((sp.start, sp.end, rule_backdoor_redaction_placeholder()))
+        for sp in find_hidden_markup_spans(
+            out, path=path, include_markdown_images=not is_agent_rule_path(path)
+        ):
+            poisoned_spans.append((sp.start, sp.end, hidden_markup_redaction_placeholder(sp.kind)))
+        if poisoned_spans:
+            poisoned_spans.sort(key=lambda item: item[0])
+            chunks: list[str] = []
+            cursor = 0
+            for start, end, marker in poisoned_spans:
+                if start < cursor:
+                    continue
+                chunks.append(out[cursor:start])
+                chunks.append(marker)
+                cursor = end
+            chunks.append(out[cursor:])
+            out = "".join(chunks)
 
     out = _BIDI_OVERRIDE_RE.sub("", out)
     out = _UNICODE_TAG_RE.sub("", out)

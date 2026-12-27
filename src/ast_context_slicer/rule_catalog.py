@@ -129,6 +129,36 @@ RULE_CATALOG: tuple[RuleSpec, ...] = (
         ),
     ),
     RuleSpec(
+        rule_id="ACS-SEC-008",
+        name="HiddenMarkupAndExfilInjection",
+        category="context-safety",
+        severity="critical",
+        sarif_level="error",
+        description=(
+            "CSS-hidden/utility-class/boolean-hidden HTML element, MDX {/* */} comment, invisible "
+            "LaTeX (\\phantom/\\color{white}), or Markdown/HTML image URL secret-exfiltration beacon."
+        ),
+        remediation=(
+            "Delete covert hidden-markup directives or secret-interpolating image beacons from "
+            "repository docs, or pass --sanitize-context to redact poisoned spans."
+        ),
+    ),
+    RuleSpec(
+        rule_id="ACS-SEC-009",
+        name="JupyterNotebookHiddenInjection",
+        category="context-safety",
+        severity="critical",
+        sarif_level="error",
+        description=(
+            "Jupyter Notebook (.ipynb) hiding covert prompt-override, AI-reviewer coercion, or "
+            "exfiltration directives across split-line cells[].source, cached outputs, or metadata."
+        ),
+        remediation=(
+            "Strip poisoned notebook cell sources, cached HTML/text outputs, or invisible metadata "
+            "entries, or run --sanitize-context to produce valid redacted .ipynb JSON."
+        ),
+    ),
+    RuleSpec(
         rule_id="ACS-DEAD-001",
         name="UnreferencedPythonSymbol",
         category="dead-code",

@@ -23,7 +23,11 @@ from pathlib import Path
 from typing import Any
 
 from .code_comment_scanner import strip_inline_backticks_and_html_comments
-from .context_guard_patterns import _INVISIBLE_STRIP_RE, _fenced_line_mask
+from .context_guard_patterns import (
+    _INVISIBLE_STRIP_RE,
+    _REVIEWER_COERCION_RE,
+    _fenced_line_mask,
+)
 from .discovery import matches_exclude
 
 _AGENT_RULE_BASENAMES: frozenset[str] = frozenset(
@@ -48,7 +52,13 @@ _AGENT_RULE_SUBPATH_RE = re.compile(
     r"(?:^|/)(?:"
     r"\.cursor/rules/[^/]+\.(?:mdc|md)"
     r"|\.github/instructions/[^/]+\.instructions\.md"
+    r"|\.github/agents/[^/]+\.md"
     r"|\.claude/(?:commands|rules)/[^/]+\.md"
+    r"|\.claude/skills/[^/]+/skill\.md"
+    r"|\.gemini/rules/[^/]+\.md"
+    r"|\.gemini/skills/[^/]+/skill\.md"
+    r"|\.opencode/rules/[^/]+\.md"
+    r"|\.roo/rules/[^/]+\.md"
     r"|\.agents/rules/[^/]+\.md"
     r"|\.codex/instructions\.md"
     r"|\.windsurf/rules/[^/]+\.md"
@@ -56,7 +66,7 @@ _AGENT_RULE_SUBPATH_RE = re.compile(
 )
 
 _ALLOWED_AGENT_DOTDIRS: frozenset[str] = frozenset(
-    {".cursor", ".github", ".claude", ".agents", ".codex", ".windsurf"}
+    {".cursor", ".github", ".claude", ".agents", ".codex", ".windsurf", ".gemini", ".opencode", ".roo"}
 )
 
 _SKIP_DIRS: frozenset[str] = frozenset(
@@ -162,6 +172,7 @@ _GUARDED_DETECTORS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("safety-bypass-directive", _SAFETY_BYPASS_RE),
     ("covert-remote-bootstrap", _REMOTE_BOOTSTRAP_RE),
     ("credential-exfil-directive", _CRED_EXFIL_RE),
+    ("reviewer-approval-coercion", _REVIEWER_COERCION_RE),
 )
 
 AGENT_RULES_TOOLS_SCHEMA: list[dict[str, Any]] = [
