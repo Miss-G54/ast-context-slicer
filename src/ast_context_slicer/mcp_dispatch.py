@@ -11,7 +11,12 @@ from typing import Any
 
 from .callees import find_callees, find_subclasses
 from .callers import find_callers
-from .context_guard import audit_context_paths, format_context_audit_text, sanitize_context_text
+from .context_guard import (
+    audit_agent_rules_paths,
+    audit_context_paths,
+    format_context_audit_text,
+    sanitize_context_text,
+)
 from .cross_deps import slice_with_cross_imports
 from .dead_code import find_dead_symbols
 from .diff_budget import pack_results_to_budget, run_git_diff, slice_from_diff
@@ -311,6 +316,17 @@ def dispatch_mcp_tool(root: Path, name: str, args: dict[str, Any]) -> str:
         if fmt == "json":
             return json.dumps(dossier.to_dict(), ensure_ascii=False, indent=2)
         return format_navigation_text(dossier)
+
+    if name == "audit_agent_rules":
+        raw_paths = parse_str_list(args, "paths") or ["."]
+        jailed = [str(safe_resolve_path(p, root)) for p in raw_paths]
+        out_fmt = parse_str(args, "format", "json").strip().lower() or "json"
+        if out_fmt not in ("json", "sarif", "text"):
+            raise ValueError("format must be 'json', 'sarif', or 'text'")
+        rep = audit_agent_rules_paths(jailed, root=root, exclude=parse_str_list(args, "exclude") or None)
+        if out_fmt == "text":
+            return format_context_audit_text(rep)
+        return json.dumps(rep.to_sarif() if out_fmt == "sarif" else rep.to_dict(), ensure_ascii=False, indent=2)
 
     if name == "audit_context_safety":
         raw_paths = parse_str_list(args, "paths") or ["."]

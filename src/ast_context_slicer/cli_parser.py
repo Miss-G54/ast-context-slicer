@@ -252,6 +252,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Neutralize invisible BiDi/Unicode-Tag/ANSI stego and covert HTML-comment injections in sliced output",
     )
     parser.add_argument(
+        "--audit-rules",
+        action="store_true",
+        help="Audit AI agent instruction/rules files (.cursorrules, CLAUDE.md, AGENTS.md, copilot-instructions.md, SKILL.md) for ACS-SEC-001..007",
+    )
+    parser.add_argument(
         "--rules",
         action="store_true",
         help="Print the canonical ACS-* security & dead-code rule catalog offline (combine with --json)",

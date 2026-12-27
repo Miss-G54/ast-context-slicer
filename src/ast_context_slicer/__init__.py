@@ -1,6 +1,7 @@
 """AST Context Slicer package."""
 
 from ._version import __version__
+from .agent_rules_guard import discover_agent_rule_files, is_agent_rule_path
 from .callees import (
     CalleeHit,
     SubclassHit,
@@ -14,6 +15,7 @@ from .context_guard import (
     CONTEXT_GUARD_RULES,
     ContextAuditReport,
     ContextFinding,
+    audit_agent_rules_paths,
     audit_context_paths,
     audit_context_text,
     format_context_audit_text,
@@ -148,9 +150,11 @@ __all__ = [
     "analyze_diff_impact",
     "analyze_impact",
     "analyze_import_graph",
+    "audit_agent_rules_paths",
     "audit_context_paths",
     "audit_context_text",
     "detect_observation_type",
+    "discover_agent_rule_files",
     "discover_project_roots",
     "estimate_tokens",
     "extract_import_bindings",
@@ -180,6 +184,7 @@ __all__ = [
     "get_rule",
     "interrogate_file",
     "interrogate_paths",
+    "is_agent_rule_path",
     "iter_source_files",
     "list_rules",
     "matches_exclude",

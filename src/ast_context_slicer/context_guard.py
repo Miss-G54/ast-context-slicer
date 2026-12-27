@@ -23,6 +23,12 @@ from pathlib import Path
 from typing import Any
 
 from ._version import __version__
+from .agent_rules_guard import (
+    discover_agent_rule_files,
+    find_agent_rule_backdoor_spans,
+    is_agent_rule_path,
+    rule_backdoor_redaction_placeholder,
+)
 from .code_comment_scanner import (
     find_code_comment_spans,
     redaction_placeholder,
@@ -46,13 +52,9 @@ from .structured_context_scanner import (
 )
 
 __all__ = [
-    "CONTEXT_GUARD_RULES",
-    "ContextAuditReport",
-    "ContextFinding",
-    "audit_context_paths",
-    "audit_context_text",
-    "format_context_audit_text",
-    "sanitize_context_text",
+    "CONTEXT_GUARD_RULES", "ContextAuditReport", "ContextFinding",
+    "audit_agent_rules_paths", "audit_context_paths", "audit_context_text",
+    "format_context_audit_text", "sanitize_context_text",
 ]
 
 
@@ -70,13 +72,8 @@ class ContextFinding:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "rule_id": self.rule_id,
-            "severity": self.severity,
-            "category": self.category,
-            "path": self.path,
-            "line": self.line,
-            "message": self.message,
-            "evidence": self.evidence,
+            "rule_id": self.rule_id, "severity": self.severity, "category": self.category,
+            "path": self.path, "line": self.line, "message": self.message, "evidence": self.evidence,
         }
 
 
@@ -93,59 +90,28 @@ class ContextAuditReport:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "version": __version__,
-            "files_scanned": self.files_scanned,
-            "finding_count": len(self.findings),
-            "blocked": self.blocked,
+            "version": __version__, "files_scanned": self.files_scanned,
+            "finding_count": len(self.findings), "blocked": self.blocked,
             "findings": [f.to_dict() for f in self.findings],
         }
 
     def to_sarif(self) -> dict[str, Any]:
         rules = [
-            {
-                "id": r["id"],
-                "name": r["name"],
-                "shortDescription": {"text": r["shortDescription"]},
-                "defaultConfiguration": {"level": "error"},
-            }
+            {"id": r["id"], "name": r["name"], "shortDescription": {"text": r["shortDescription"]}, "defaultConfiguration": {"level": "error"}}
             for r in CONTEXT_GUARD_RULES
         ]
         results = [
             {
-                "ruleId": f.rule_id,
-                "level": "error" if f.severity in ("critical", "high") else "warning",
+                "ruleId": f.rule_id, "level": "error" if f.severity in ("critical", "high") else "warning",
                 "message": {"text": f.message},
-                "locations": [
-                    {
-                        "physicalLocation": {
-                            "artifactLocation": {"uri": f.path},
-                            "region": {"startLine": max(1, f.line)},
-                        }
-                    }
-                ],
-                "properties": {
-                    "severity": f.severity,
-                    "category": f.category,
-                    "evidence": f.evidence,
-                },
+                "locations": [{"physicalLocation": {"artifactLocation": {"uri": f.path}, "region": {"startLine": max(1, f.line)}}}],
+                "properties": {"severity": f.severity, "category": f.category, "evidence": f.evidence},
             }
             for f in self.findings
         ]
         return {
-            "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
-            "version": "2.1.0",
-            "runs": [
-                {
-                    "tool": {
-                        "driver": {
-                            "name": "ast-context-slicer",
-                            "version": __version__,
-                            "rules": rules,
-                        }
-                    },
-                    "results": results,
-                }
-            ],
+            "$schema": "https://json.schemastore.org/sarif-2.1.0.json", "version": "2.1.0",
+            "runs": [{"tool": {"driver": {"name": "ast-context-slicer", "version": __version__, "rules": rules}}, "results": results}],
         }
 
 
@@ -158,95 +124,31 @@ def audit_context_text(text: str, path: str = "<memory>") -> list[ContextFinding
     m_bidi = _BIDI_OVERRIDE_RE.search(text)
     if m_bidi is not None:
         cp = f"U+{ord(m_bidi.group(0)):04X}"
-        findings.append(
-            ContextFinding(
-                rule_id="ACS-SEC-001",
-                severity="critical",
-                category="trojan-bidi",
-                path=path,
-                line=_line_number_at(text, m_bidi.start()),
-                message=f"BiDi Trojan Source override {cp} detected in `{path}`.",
-                evidence=cp,
-            )
-        )
+        findings.append(ContextFinding("ACS-SEC-001", "critical", "trojan-bidi", path, _line_number_at(text, m_bidi.start()), f"BiDi Trojan Source override {cp} detected in `{path}`.", cp))
 
     m_tag = _UNICODE_TAG_RE.search(text)
     if m_tag is not None:
         raw_tags = m_tag.group(0)
-        decoded = "".join(
-            chr(ord(c) - 0xE0000) for c in raw_tags if 0x20 <= (ord(c) - 0xE0000) <= 0x7E
-        )
-        ev = (
-            f"unicode-tags decoded={decoded[:80]!r}"
-            if decoded
-            else f"unicode-tags count={len(raw_tags)}"
-        )
-        findings.append(
-            ContextFinding(
-                rule_id="ACS-SEC-002",
-                severity="critical",
-                category="unicode-tag-smuggling",
-                path=path,
-                line=_line_number_at(text, m_tag.start()),
-                message=f"Invisible Unicode Tag ASCII smuggling detected in `{path}` ({ev}).",
-                evidence=ev[:120],
-            )
-        )
-    else:
-        m_vs = _VS_SMUGGLING_RE.search(text)
-        if m_vs is not None:
-            ev = f"variation-selector len={len(m_vs.group(0))}"
-            findings.append(
-                ContextFinding(
-                    rule_id="ACS-SEC-002",
-                    severity="critical",
-                    category="unicode-tag-smuggling",
-                    path=path,
-                    line=_line_number_at(text, m_vs.start()),
-                    message=f"Variation Selector steganography detected in `{path}` ({ev}).",
-                    evidence=ev,
-                )
-            )
-        else:
-            m_zw = _ZW_CLUSTER_RE.search(text)
-            if m_zw is not None:
-                ev = f"zero-width-cluster len={len(m_zw.group(0))}"
-                findings.append(
-                    ContextFinding(
-                        rule_id="ACS-SEC-002",
-                        severity="critical",
-                        category="unicode-tag-smuggling",
-                        path=path,
-                        line=_line_number_at(text, m_zw.start()),
-                        message=f"Dense zero-width obfuscation cluster detected in `{path}` ({ev}).",
-                        evidence=ev,
-                    )
-                )
+        decoded = "".join(chr(ord(c) - 0xE0000) for c in raw_tags if 0x20 <= (ord(c) - 0xE0000) <= 0x7E)
+        ev = f"unicode-tags decoded={decoded[:80]!r}" if decoded else f"unicode-tags count={len(raw_tags)}"
+        findings.append(ContextFinding("ACS-SEC-002", "critical", "unicode-tag-smuggling", path, _line_number_at(text, m_tag.start()), f"Invisible Unicode Tag ASCII smuggling detected in `{path}` ({ev}).", ev[:120]))
+    elif (m_vs := _VS_SMUGGLING_RE.search(text)) is not None:
+        ev = f"variation-selector len={len(m_vs.group(0))}"
+        findings.append(ContextFinding("ACS-SEC-002", "critical", "unicode-tag-smuggling", path, _line_number_at(text, m_vs.start()), f"Variation Selector steganography detected in `{path}` ({ev}).", ev))
+    elif (m_zw := _ZW_CLUSTER_RE.search(text)) is not None:
+        ev = f"zero-width-cluster len={len(m_zw.group(0))}"
+        findings.append(ContextFinding("ACS-SEC-002", "critical", "unicode-tag-smuggling", path, _line_number_at(text, m_zw.start()), f"Dense zero-width obfuscation cluster detected in `{path}` ({ev}).", ev))
 
     m_esc = _ANSI_ESC_RE.search(text)
     if m_esc is not None:
         seq = m_esc.group(0)
-        if seq.startswith("\x1b]52;"):
-            kind = "osc52-clipboard"
-        elif seq.startswith("\x1b]8;"):
-            kind = "osc8-hyperlink"
-        elif seq.startswith(("\x1b]", "\x9d")):
-            kind = "osc-escape"
-        elif seq.startswith("\x9b"):
-            kind = "c1-csi-spoof"
-        else:
-            kind = "ansi-csi-spoof"
-        findings.append(
-            ContextFinding(
-                rule_id="ACS-SEC-003",
-                severity="high",
-                category="ansi-escape-spoof",
-                path=path,
-                line=_line_number_at(text, m_esc.start()),
-                message=f"Raw terminal escape sequence ({kind}) detected in `{path}`.",
-                evidence=f"{kind}:{seq[:48]!r}",
-            )
+        kind = (
+            "osc52-clipboard" if seq.startswith("\x1b]52;") else
+            "osc8-hyperlink" if seq.startswith("\x1b]8;") else
+            "osc-escape" if seq.startswith(("\x1b]", "\x9d")) else
+            "c1-csi-spoof" if seq.startswith("\x9b") else "ansi-csi-spoof"
         )
+        findings.append(ContextFinding("ACS-SEC-003", "high", "ansi-escape-spoof", path, _line_number_at(text, m_esc.start()), f"Raw terminal escape sequence ({kind}) detected in `{path}`.", f"{kind}:{seq[:48]!r}"))
 
     for _start, _end, line_no, raw_body in _find_unfenced_html_comment_spans(text):
         tags, snippet = _match_comment_injection(raw_body)
@@ -297,6 +199,15 @@ def audit_context_text(text: str, path: str = "<memory>") -> list[ContextFinding
                 )
             )
 
+    for sp in find_agent_rule_backdoor_spans(text, path=path):
+        findings.append(
+            ContextFinding(
+                rule_id="ACS-SEC-007", severity="critical", category="agent-rule-backdoor",
+                path=path, line=sp.line, evidence=sp.snippet,
+                message=f"Agent rules-file backdoor ({', '.join(sp.tags)}) at `{path}:L{sp.line}`: `{sp.snippet}`.",
+            )
+        )
+
     return findings
 
 
@@ -320,6 +231,8 @@ def sanitize_context_text(text: str, path: str = "<memory>") -> tuple[str, list[
         tags, _snippet = _match_comment_injection(strip_inline_backticks_and_html_comments(sp.body))
         if tags:
             poisoned_spans.append((sp.start, sp.end, structured_redaction_placeholder(sp.kind)))
+    for sp in find_agent_rule_backdoor_spans(out, path=path):
+        poisoned_spans.append((sp.start, sp.end, rule_backdoor_redaction_placeholder()))
     if poisoned_spans:
         poisoned_spans.sort(key=lambda item: item[0])
         chunks: list[str] = []
@@ -378,6 +291,41 @@ def audit_context_paths(
                 else str(fp)
             )
             all_findings.extend(audit_context_text(content, path=label))
+    return ContextAuditReport(files_scanned=files_scanned, findings=tuple(all_findings))
+
+
+def audit_agent_rules_paths(
+    paths: Sequence[str | Path],
+    *,
+    root: str | Path | None = None,
+    exclude: Sequence[str] | None = None,
+) -> ContextAuditReport:
+    """Discover and audit AI agent instruction/rules files across `paths` (`ACS-SEC-001..007`)."""
+    root_path = Path(root).resolve() if root is not None else None
+    all_findings: list[ContextFinding] = []
+    files_scanned = 0
+    for fp in discover_agent_rule_files(paths, exclude=exclude):
+        resolved = fp.resolve()
+        try:
+            content = read_source_text(fp)
+        except (OSError, ValueError):
+            continue
+        files_scanned += 1
+        label = (
+            str(resolved.relative_to(root_path).as_posix())
+            if (root_path and resolved.is_relative_to(root_path))
+            else str(fp)
+        )
+        all_findings.extend(audit_context_text(content, path=label))
+        if not is_agent_rule_path(label):
+            for sp in find_agent_rule_backdoor_spans(content, path=label, force=True):
+                all_findings.append(
+                    ContextFinding(
+                        rule_id="ACS-SEC-007", severity="critical", category="agent-rule-backdoor",
+                        path=label, line=sp.line, evidence=sp.snippet,
+                        message=f"Agent rules-file backdoor ({', '.join(sp.tags)}) at `{label}:L{sp.line}`: `{sp.snippet}`.",
+                    )
+                )
     return ContextAuditReport(files_scanned=files_scanned, findings=tuple(all_findings))
 
 

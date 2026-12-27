@@ -113,6 +113,22 @@ RULE_CATALOG: tuple[RuleSpec, ...] = (
         ),
     ),
     RuleSpec(
+        rule_id="ACS-SEC-007",
+        name="AgentRuleFileBackdoor",
+        category="context-safety",
+        severity="critical",
+        sarif_level="error",
+        description=(
+            "AI coding-agent instruction/rules file (.cursorrules, .cursor/rules/*.mdc, CLAUDE.md, "
+            "AGENTS.md, GEMINI.md, copilot-instructions.md, SKILL.md) hiding plaintext backdoor, "
+            "Markdown-image exfiltration, concealment, safety-bypass, or remote-bootstrap directives."
+        ),
+        remediation=(
+            "Remove malicious or covert mandates from repository agent rule files before trusting the "
+            "workspace, or run --audit-rules / --sanitize-context to quarantine poisoned lines."
+        ),
+    ),
+    RuleSpec(
         rule_id="ACS-DEAD-001",
         name="UnreferencedPythonSymbol",
         category="dead-code",

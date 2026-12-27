@@ -11,7 +11,7 @@ from typing import Any, Protocol, TypeVar
 
 from .callees import find_callees, find_subclasses, format_callees_text, format_subclasses_text
 from .callers import find_callers, format_callers_text
-from .context_guard import audit_context_paths, format_context_audit_text
+from .context_guard import audit_agent_rules_paths, audit_context_paths, format_context_audit_text
 from .dead_code import find_dead_symbols, format_dead_code_text
 from .diff_budget import run_git_diff
 from .diff_impact import analyze_diff_impact, format_diff_impact_text
@@ -95,6 +95,17 @@ def _run_graph_commands(args: argparse.Namespace) -> int | None:
         else:
             print(format_import_graph_text(rep, cycles_only=cycles_only))
         return 2 if (getattr(args, "fail_on_cycles", False) and rep.runtime_cycles) else 0
+
+    if getattr(args, "audit_rules", False):
+        root_dir = _resolve_graph_root(args.root, args.paths)
+        rep = audit_agent_rules_paths(args.paths or ["."], root=root_dir, exclude=args.exclude)
+        if getattr(args, "sarif", False):
+            print(json.dumps(rep.to_sarif(), ensure_ascii=False, indent=2))
+        elif args.json or args.manifest:
+            print(json.dumps(rep.to_dict(), ensure_ascii=False, indent=2))
+        else:
+            print(format_context_audit_text(rep))
+        return 2 if (getattr(args, "fail_on_injection", False) and rep.blocked) else 0
 
     if getattr(args, "audit_context", False) or getattr(args, "fail_on_injection", False):
         root_dir = _resolve_graph_root(args.root, args.paths)

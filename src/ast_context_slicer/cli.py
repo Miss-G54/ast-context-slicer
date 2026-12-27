@@ -117,6 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         or args.dead_code
         or args.fail_on_dead
         or args.audit_context
+        or args.audit_rules
         or args.fail_on_injection
         or args.interrogate
         or args.read_handles

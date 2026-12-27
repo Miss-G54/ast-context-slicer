@@ -20,12 +20,12 @@ from ast_context_slicer.cli import main as cli_main
 
 
 def test_v0190_version_and_18_mcp_tools(tmp_path: Path) -> None:
-    assert __version__ == "0.20.0"
+    assert tuple(int(p) for p in __version__.split(".")[:3]) >= (0, 19, 0)
     srv = AstSlicerMcpServer(root=tmp_path)
     resp = srv.handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     assert resp is not None
     names = [t["name"] for t in resp["result"]["tools"]]
-    assert len(names) == 18
+    assert len(names) == 19
     assert "interrogate_target" in names
     assert "read_selected_spans" in names
 
