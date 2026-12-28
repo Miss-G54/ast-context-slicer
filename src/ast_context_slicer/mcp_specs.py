@@ -385,6 +385,8 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
 
 from .agent_rules_guard import AGENT_RULES_TOOLS_SCHEMA
 from .interrogate_mcp import ITR_TOOLS_SCHEMA
+from .pr_framing_guard import PR_FRAMING_TOOLS_SCHEMA
 
 TOOLS_SCHEMA.extend(ITR_TOOLS_SCHEMA)
 TOOLS_SCHEMA.extend(AGENT_RULES_TOOLS_SCHEMA)
+TOOLS_SCHEMA.extend(PR_FRAMING_TOOLS_SCHEMA)

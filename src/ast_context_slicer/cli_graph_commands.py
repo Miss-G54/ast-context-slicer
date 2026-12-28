@@ -23,6 +23,11 @@ from .interrogate import (
     interrogate_paths,
     read_selected_spans,
 )
+from .pr_framing_guard import (
+    audit_pr_framing_file,
+    audit_pr_framing_text,
+    format_pr_framing_text,
+)
 from .references import find_references, format_references_text
 from .symbol_nav import (
     find_definitions,
@@ -95,6 +100,32 @@ def _run_graph_commands(args: argparse.Namespace) -> int | None:
         else:
             print(format_import_graph_text(rep, cycles_only=cycles_only))
         return 2 if (getattr(args, "fail_on_cycles", False) and rep.runtime_cycles) else 0
+
+    if (
+        getattr(args, "audit_pr_framing", False)
+        or getattr(args, "sanitize_pr_framing", False)
+        or getattr(args, "fail_on_framing", False)
+    ):
+        pr_mode = str(getattr(args, "pr_framing_mode", "tag") or "tag")
+        if getattr(args, "pr_stdin", False):
+            rep_pr = audit_pr_framing_text(sys.stdin.read(), path="<stdin>", mode=pr_mode)
+        else:
+            if len(args.paths) != 1:
+                print(
+                    "Error: --audit-pr-framing requires one PR description file path or --pr-stdin.",
+                    file=sys.stderr,
+                )
+                return 1
+            rep_pr = audit_pr_framing_file(args.paths[0], mode=pr_mode)
+        if getattr(args, "sarif", False):
+            print(json.dumps(rep_pr.to_sarif(), ensure_ascii=False, indent=2))
+        elif args.json or args.manifest:
+            print(json.dumps(rep_pr.to_dict(), ensure_ascii=False, indent=2))
+        elif getattr(args, "sanitize_pr_framing", False):
+            print(rep_pr.sanitized_text, end="" if rep_pr.sanitized_text.endswith("\n") else "\n")
+        else:
+            print(format_pr_framing_text(rep_pr))
+        return 2 if (getattr(args, "fail_on_framing", False) and rep_pr.blocked) else 0
 
     if getattr(args, "audit_rules", False):
         root_dir = _resolve_graph_root(args.root, args.paths)

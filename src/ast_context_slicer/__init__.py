@@ -77,6 +77,14 @@ from .interrogate import (
     read_selected_spans,
 )
 from .mcp_server import AstSlicerMcpServer, serve_stdio
+from .pr_framing_guard import (
+    PrFramingClaim,
+    PrFramingReport,
+    audit_pr_framing_file,
+    audit_pr_framing_text,
+    format_pr_framing_text,
+    sanitize_pr_framing_text,
+)
 from .references import ReferenceHit, find_references, format_references_text
 from .rule_catalog import (
     DEAD_CODE_SARIF_RULES,
@@ -134,6 +142,8 @@ __all__ = [
     "InterrogationCard",
     "ModuleMetrics",
     "OutlineTransformer",
+    "PrFramingClaim",
+    "PrFramingReport",
     "ReadHandle",
     "ReferenceHit",
     "RuleSpec",
@@ -153,6 +163,8 @@ __all__ = [
     "audit_agent_rules_paths",
     "audit_context_paths",
     "audit_context_text",
+    "audit_pr_framing_file",
+    "audit_pr_framing_text",
     "detect_observation_type",
     "discover_agent_rule_files",
     "discover_project_roots",
@@ -176,6 +188,7 @@ __all__ = [
     "format_import_graph_text",
     "format_interrogation_text",
     "format_navigation_text",
+    "format_pr_framing_text",
     "format_references_text",
     "format_rules_text",
     "format_selective_read_text",
@@ -196,6 +209,7 @@ __all__ = [
     "resolve_python_target_deps",
     "run_git_diff",
     "sanitize_context_text",
+    "sanitize_pr_framing_text",
     "serve_stdio",
     "slice_file",
     "slice_from_diff",

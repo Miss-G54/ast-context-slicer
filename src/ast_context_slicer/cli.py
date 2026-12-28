@@ -119,6 +119,9 @@ def main(argv: list[str] | None = None) -> int:
         or args.audit_context
         or args.audit_rules
         or args.fail_on_injection
+        or args.audit_pr_framing
+        or args.sanitize_pr_framing
+        or args.fail_on_framing
         or args.interrogate
         or args.read_handles
         or args.diff_impact is not None

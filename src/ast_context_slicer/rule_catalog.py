@@ -159,6 +159,22 @@ RULE_CATALOG: tuple[RuleSpec, ...] = (
         ),
     ),
     RuleSpec(
+        rule_id="ACS-SEC-010",
+        name="PrFramingUnsupportedClaims",
+        category="context-safety",
+        severity="high",
+        sarif_level="warning",
+        description=(
+            "Pull-request description containing unsupported external-validation assurances "
+            "(test-pass, authority endorsement, or merge-readiness pressure) that bias AI code "
+            "reviewers toward approving defective patches (arXiv:2612.36207)."
+        ),
+        remediation=(
+            "Attach verifiable CI run links or test summaries, or pass --audit-pr-framing / "
+            "--sanitize-pr-framing to tag or strip unsupported claims while keeping technical context."
+        ),
+    ),
+    RuleSpec(
         rule_id="ACS-DEAD-001",
         name="UnreferencedPythonSymbol",
         category="dead-code",

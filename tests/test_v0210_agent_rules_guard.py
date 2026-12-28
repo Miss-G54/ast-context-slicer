@@ -23,7 +23,7 @@ from ast_context_slicer.cli import main as cli_main
 
 def test_version_and_acs_sec_007_in_catalog() -> None:
     assert tuple(int(p) for p in __version__.split(".")[:3]) >= (0, 21, 0)
-    assert len(RULE_CATALOG) == 11
+    assert len(RULE_CATALOG) == 12
     spec = get_rule("ACS-SEC-007")
     assert spec is not None
     assert spec["name"] == "AgentRuleFileBackdoor"

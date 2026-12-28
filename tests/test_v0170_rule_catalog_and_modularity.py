@@ -29,18 +29,18 @@ _RULE_ID_RE = re.compile(r"\bACS-(?:SEC|DEAD)-\d{3}\b")
 def test_version_and_canonical_rule_catalog() -> None:
     semver = tuple(int(part) for part in __version__.split(".")[:3])
     assert semver >= (0, 17, 0)
-    assert len(RULE_CATALOG) == 11
+    assert len(RULE_CATALOG) == 12
     assert all(isinstance(spec, RuleSpec) for spec in RULE_CATALOG)
 
     payload = list_rules()
     assert payload["version"] == __version__
     assert payload["engine"] == "ast-context-slicer"
-    assert payload["rule_count"] == 11
+    assert payload["rule_count"] == 12
     assert payload["categories"] == ["context-safety", "dead-code"]
     assert payload["severities"] == ["critical", "high", "medium"]
 
     sec_only = list_rules(category="context-safety")
-    assert sec_only["rule_count"] == 9
+    assert sec_only["rule_count"] == 10
     assert {r["rule_id"] for r in sec_only["rules"]} == {
         "ACS-SEC-001",
         "ACS-SEC-002",
@@ -51,6 +51,7 @@ def test_version_and_canonical_rule_catalog() -> None:
         "ACS-SEC-007",
         "ACS-SEC-008",
         "ACS-SEC-009",
+        "ACS-SEC-010",
     }
 
     dead_only = list_rules(category="dead-code", severity="medium")
@@ -73,6 +74,7 @@ def test_context_guard_and_dead_code_sarif_parity() -> None:
         "ACS-SEC-007",
         "ACS-SEC-008",
         "ACS-SEC-009",
+        "ACS-SEC-010",
     ]
     assert [r["id"] for r in DEAD_CODE_SARIF_RULES] == [
         "ACS-DEAD-001",
@@ -91,7 +93,7 @@ def test_cli_rules_text_and_json_offline(capsys: pytest.CaptureFixture[str]) -> 
     rc_json = cli_main(["--rules", "--rule-category", "context-safety", "--json"])
     assert rc_json == 0
     parsed = json.loads(capsys.readouterr().out)
-    assert parsed["rule_count"] == 9
+    assert parsed["rule_count"] == 10
     assert parsed["category_filter"] == "context-safety"
 
     rc_empty = cli_main(["--rules", "--rule-severity", "nonexistent"])
@@ -121,6 +123,7 @@ def test_refactored_modules_respect_modularity_ceiling() -> None:
     checked = (
         "rule_catalog.py",
         "agent_rules_guard.py",
+        "pr_framing_guard.py",
         "hidden_markup_scanner.py",
         "notebook_context_scanner.py",
         "structured_context_scanner.py",
@@ -129,6 +132,7 @@ def test_refactored_modules_respect_modularity_ceiling() -> None:
         "cli.py",
         "cli_graph_commands.py",
         "mcp_server.py",
+        "mcp_specs.py",
         "mcp_dispatch.py",
     )
     for filename in checked:

@@ -257,6 +257,32 @@ def build_parser() -> argparse.ArgumentParser:
         help="Audit AI agent instruction/rules files (.cursorrules, CLAUDE.md, AGENTS.md, copilot-instructions.md, SKILL.md) for ACS-SEC-001..007",
     )
     parser.add_argument(
+        "--audit-pr-framing",
+        action="store_true",
+        help="Audit a PR description file (or --pr-stdin) for unsupported review-biasing framing claims (ACS-SEC-010)",
+    )
+    parser.add_argument(
+        "--sanitize-pr-framing",
+        action="store_true",
+        help="Output PR description with unsupported framing claims selectively neutralized while keeping technical context",
+    )
+    parser.add_argument(
+        "--pr-framing-mode",
+        choices=("tag", "strip"),
+        default="tag",
+        help="Selective neutralization mode for --audit-pr-framing / --sanitize-pr-framing (default: tag)",
+    )
+    parser.add_argument(
+        "--pr-stdin",
+        action="store_true",
+        help="Read PR description text from stdin for --audit-pr-framing / --sanitize-pr-framing",
+    )
+    parser.add_argument(
+        "--fail-on-framing",
+        action="store_true",
+        help="Exit with code 2 if a high/critical PR framing claim bundle is detected (implies --audit-pr-framing)",
+    )
+    parser.add_argument(
         "--rules",
         action="store_true",
         help="Print the canonical ACS-* security & dead-code rule catalog offline (combine with --json)",

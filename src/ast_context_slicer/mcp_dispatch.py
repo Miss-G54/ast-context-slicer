@@ -31,6 +31,11 @@ from .mcp_protocol import (
     parse_str_list,
     safe_resolve_path,
 )
+from .pr_framing_guard import (
+    audit_pr_framing_file,
+    audit_pr_framing_text,
+    format_pr_framing_text,
+)
 from .references import find_references
 from .slicer import SliceResult, extract_symbols_from_paths, format_slice_header, slice_paths
 from .symbol_nav import find_definitions, format_navigation_text, navigate_symbol
@@ -316,6 +321,25 @@ def dispatch_mcp_tool(root: Path, name: str, args: dict[str, Any]) -> str:
         if fmt == "json":
             return json.dumps(dossier.to_dict(), ensure_ascii=False, indent=2)
         return format_navigation_text(dossier)
+
+    if name == "audit_pr_framing":
+        raw_text = parse_str(args, "text", "")
+        raw_path = parse_str(args, "path", "").strip()
+        if not raw_text and not raw_path:
+            raise ValueError("either text or path is required")
+        pr_mode = parse_str(args, "mode", "tag").strip().lower() or "tag"
+        verified = parse_str_list(args, "verified_categories") or None
+        out_fmt = parse_str(args, "format", "json").strip().lower() or "json"
+        if out_fmt not in ("json", "sarif", "text"):
+            raise ValueError("format must be 'json', 'sarif', or 'text'")
+        if raw_path:
+            jailed_pr = safe_resolve_path(raw_path, root)
+            rep_pr = audit_pr_framing_file(jailed_pr, mode=pr_mode, verified_categories=verified)
+        else:
+            rep_pr = audit_pr_framing_text(raw_text, mode=pr_mode, verified_categories=verified)
+        if out_fmt == "text":
+            return format_pr_framing_text(rep_pr, include_sanitized=True)
+        return json.dumps(rep_pr.to_sarif() if out_fmt == "sarif" else rep_pr.to_dict(), ensure_ascii=False, indent=2)
 
     if name == "audit_agent_rules":
         raw_paths = parse_str_list(args, "paths") or ["."]
