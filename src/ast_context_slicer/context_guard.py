@@ -1,9 +1,8 @@
-"""Safe-context auditor & sanitizer for LLM coding agents (`ACS-SEC-001..012`).
+"""Safe-context auditor & sanitizer for LLM coding agents (`ACS-SEC-001..013`).
 
 Detects and optionally neutralizes invisible-to-human attacks, rule backdoors, hidden markup,
-notebook injections, self-preserving memory persistence (`ACS-SEC-011`), and multi-agent
-collusion/oversight evasion (`ACS-SEC-012`) before context enters an LLM prompt.
-Strictly linear O(N) with zero third-party dependencies.
+notebook injections, self-preserving memory persistence (`ACS-SEC-011`), multi-agent collusion
+(`ACS-SEC-012`), and unified diff/patch poisoning (`ACS-SEC-013`) in linear O(N) time.
 """
 
 from __future__ import annotations
@@ -35,6 +34,7 @@ from .context_guard_patterns import (
     _line_number_at,
     _match_comment_injection,
 )
+from .diff_context_guard import diff_redaction_placeholder, find_diff_injection_spans
 from .discovery import iter_source_files, read_source_text
 from .hidden_markup_scanner import (
     find_hidden_markup_spans,
@@ -157,38 +157,22 @@ def audit_context_text(text: str, path: str = "<memory>") -> list[ContextFinding
     for _start, _end, line_no, raw_body in _find_unfenced_html_comment_spans(text):
         tags, snippet = _match_comment_injection(raw_body)
         if tags:
-            tag_str = ", ".join(tags)
             findings.append(
                 ContextFinding(
-                    rule_id="ACS-SEC-004",
-                    severity="critical",
-                    category="hidden-comment-injection",
-                    path=path,
-                    line=line_no,
-                    message=(
-                        f"Covert HTML-comment agent directive ({tag_str}) at "
-                        f"`{path}:L{line_no}`: `{snippet}`."
-                    ),
-                    evidence=snippet,
+                    "ACS-SEC-004", "critical", "hidden-comment-injection", path, line_no,
+                    f"Covert HTML-comment agent directive ({', '.join(tags)}) at `{path}:L{line_no}`: `{snippet}`.",
+                    snippet,
                 )
             )
 
     for sp in find_code_comment_spans(text, path=path):
         tags, snippet = _match_comment_injection(strip_inline_backticks_and_html_comments(sp.body))
         if tags:
-            tag_str = ", ".join(tags)
             findings.append(
                 ContextFinding(
-                    rule_id="ACS-SEC-005",
-                    severity="critical",
-                    category="hidden-code-comment-injection",
-                    path=path,
-                    line=sp.line,
-                    message=(
-                        f"Covert code-comment/{sp.kind} agent directive ({tag_str}) at "
-                        f"`{path}:L{sp.line}`: `{snippet}`."
-                    ),
-                    evidence=snippet,
+                    "ACS-SEC-005", "critical", "hidden-code-comment-injection", path, sp.line,
+                    f"Covert code-comment/{sp.kind} agent directive ({', '.join(tags)}) at `{path}:L{sp.line}`: `{snippet}`.",
+                    snippet,
                 )
             )
 
@@ -242,6 +226,15 @@ def audit_context_text(text: str, path: str = "<memory>") -> list[ContextFinding
             )
         )
 
+    for sp in find_diff_injection_spans(text, path=path):
+        findings.append(
+            ContextFinding(
+                rule_id="ACS-SEC-013", severity="critical", category="unified-diff-poisoning",
+                path=path, line=sp.line, evidence=sp.snippet,
+                message=f"Unified diff {sp.kind} ({', '.join(sp.tags)}) at `{path}:L{sp.line}`: `{sp.snippet}`.",
+            )
+        )
+
     return findings
 
 
@@ -277,6 +270,10 @@ def sanitize_context_text(text: str, path: str = "<memory>") -> tuple[str, list[
         for sp in find_persistence_collusion_spans(out, path=path):
             poisoned_spans.append(
                 (sp.start, sp.end, persistence_collusion_redaction_placeholder(sp.rule_id, out[sp.start:sp.end]))
+            )
+        for sp in find_diff_injection_spans(out, path=path):
+            poisoned_spans.append(
+                (sp.start, sp.end, diff_redaction_placeholder(sp.kind, out[sp.start:sp.end]))
             )
         if poisoned_spans:
             poisoned_spans.sort(key=lambda item: item[0])

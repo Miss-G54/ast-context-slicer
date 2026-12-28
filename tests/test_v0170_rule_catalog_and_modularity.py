@@ -29,18 +29,18 @@ _RULE_ID_RE = re.compile(r"\bACS-(?:SEC|DEAD)-\d{3}\b")
 def test_version_and_canonical_rule_catalog() -> None:
     semver = tuple(int(part) for part in __version__.split(".")[:3])
     assert semver >= (0, 17, 0)
-    assert len(RULE_CATALOG) == 14
+    assert len(RULE_CATALOG) == 15
     assert all(isinstance(spec, RuleSpec) for spec in RULE_CATALOG)
 
     payload = list_rules()
     assert payload["version"] == __version__
     assert payload["engine"] == "ast-context-slicer"
-    assert payload["rule_count"] == 14
+    assert payload["rule_count"] == 15
     assert payload["categories"] == ["context-safety", "dead-code"]
     assert payload["severities"] == ["critical", "high", "medium"]
 
     sec_only = list_rules(category="context-safety")
-    assert sec_only["rule_count"] == 12
+    assert sec_only["rule_count"] == 13
     assert {r["rule_id"] for r in sec_only["rules"]} == {
         "ACS-SEC-001",
         "ACS-SEC-002",
@@ -54,6 +54,7 @@ def test_version_and_canonical_rule_catalog() -> None:
         "ACS-SEC-010",
         "ACS-SEC-011",
         "ACS-SEC-012",
+        "ACS-SEC-013",
     }
 
     dead_only = list_rules(category="dead-code", severity="medium")
@@ -79,6 +80,7 @@ def test_context_guard_and_dead_code_sarif_parity() -> None:
         "ACS-SEC-010",
         "ACS-SEC-011",
         "ACS-SEC-012",
+        "ACS-SEC-013",
     ]
     assert [r["id"] for r in DEAD_CODE_SARIF_RULES] == [
         "ACS-DEAD-001",
@@ -97,7 +99,7 @@ def test_cli_rules_text_and_json_offline(capsys: pytest.CaptureFixture[str]) -> 
     rc_json = cli_main(["--rules", "--rule-category", "context-safety", "--json"])
     assert rc_json == 0
     parsed = json.loads(capsys.readouterr().out)
-    assert parsed["rule_count"] == 12
+    assert parsed["rule_count"] == 13
     assert parsed["category_filter"] == "context-safety"
 
     rc_empty = cli_main(["--rules", "--rule-severity", "nonexistent"])
@@ -126,6 +128,7 @@ def test_ast_rule_completeness_across_src_catalog_and_readme() -> None:
 def test_refactored_modules_respect_modularity_ceiling() -> None:
     checked = (
         "rule_catalog.py",
+        "diff_context_guard.py",
         "persistence_collusion_guard.py",
         "agent_rules_guard.py",
         "pr_framing_guard.py",

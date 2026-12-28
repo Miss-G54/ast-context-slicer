@@ -43,6 +43,12 @@ from .diff_budget import (
     slice_from_diff,
     symbols_for_line_ranges,
 )
+from .diff_context_guard import (
+    DiffGuardSpan,
+    find_diff_injection_spans,
+    is_diff_path,
+    looks_like_unified_diff,
+)
 from .diff_impact import (
     ChangedSymbolImpact,
     DiffImpactReport,
@@ -138,6 +144,7 @@ __all__ = [
     "ContextFinding",
     "DeadCodeReport",
     "DeadSymbol",
+    "DiffGuardSpan",
     "DiffImpactReport",
     "ImpactReport",
     "ImportBinding",
@@ -181,6 +188,7 @@ __all__ = [
     "find_callers",
     "find_dead_symbols",
     "find_definitions",
+    "find_diff_injection_spans",
     "find_persistence_collusion_spans",
     "find_references",
     "find_subclasses",
@@ -204,8 +212,10 @@ __all__ = [
     "interrogate_file",
     "interrogate_paths",
     "is_agent_rule_path",
+    "is_diff_path",
     "iter_source_files",
     "list_rules",
+    "looks_like_unified_diff",
     "matches_exclude",
     "navigate_symbol",
     "pack_results_to_budget",

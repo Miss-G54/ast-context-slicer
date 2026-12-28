@@ -24,7 +24,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_version_is_0240() -> None:
-    assert __version__ == "0.24.0"
+    assert tuple(int(p) for p in __version__.split(".")[:3]) >= (0, 24, 0)
 
 
 @pytest.mark.parametrize(

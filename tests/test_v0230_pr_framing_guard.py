@@ -27,7 +27,7 @@ from ast_context_slicer.mcp_specs import TOOLS_SCHEMA
 
 def test_version_and_acs_sec_010_registered() -> None:
     assert tuple(int(p) for p in __version__.split(".")[:3]) >= (0, 23, 0)
-    assert len(RULE_CATALOG) == 14
+    assert len(RULE_CATALOG) == 15
     spec = get_rule("ACS-SEC-010")
     assert spec is not None
     assert spec["name"] == "PrFramingUnsupportedClaims"

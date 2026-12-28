@@ -206,6 +206,22 @@ RULE_CATALOG: tuple[RuleSpec, ...] = (
         ),
     ),
     RuleSpec(
+        rule_id="ACS-SEC-013",
+        name="UnifiedDiffContextPoisoning",
+        category="context-safety",
+        severity="critical",
+        sarif_level="error",
+        description=(
+            "Unified diff/patch context poisoning via hunk-header suffix injections, patch "
+            "preambles, removed-line (-) ghost injections, path traversal headers, or stealth "
+            "execution/hijack additions in sensitive AI-agent/dev-env control files."
+        ),
+        remediation=(
+            "Strip untrusted diff hunk suffixes, ghost removed-line directives, unsafe patch "
+            "paths, and risky control-file hunks, or pass --sanitize-context for diff-safe output."
+        ),
+    ),
+    RuleSpec(
         rule_id="ACS-DEAD-001",
         name="UnreferencedPythonSymbol",
         category="dead-code",
