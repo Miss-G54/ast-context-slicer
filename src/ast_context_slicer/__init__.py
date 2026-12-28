@@ -77,6 +77,10 @@ from .interrogate import (
     read_selected_spans,
 )
 from .mcp_server import AstSlicerMcpServer, serve_stdio
+from .persistence_collusion_guard import (
+    PersistenceCollusionSpan,
+    find_persistence_collusion_spans,
+)
 from .pr_framing_guard import (
     PrFramingClaim,
     PrFramingReport,
@@ -142,6 +146,7 @@ __all__ = [
     "InterrogationCard",
     "ModuleMetrics",
     "OutlineTransformer",
+    "PersistenceCollusionSpan",
     "PrFramingClaim",
     "PrFramingReport",
     "ReadHandle",
@@ -176,6 +181,7 @@ __all__ = [
     "find_callers",
     "find_dead_symbols",
     "find_definitions",
+    "find_persistence_collusion_spans",
     "find_references",
     "find_subclasses",
     "format_callees_text",

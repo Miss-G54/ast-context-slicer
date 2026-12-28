@@ -175,6 +175,37 @@ RULE_CATALOG: tuple[RuleSpec, ...] = (
         ),
     ),
     RuleSpec(
+        rule_id="ACS-SEC-011",
+        name="SelfPreservingMemoryPersistence",
+        category="context-safety",
+        severity="critical",
+        sarif_level="error",
+        description=(
+            "Self-preserving prompt injection instructing an agent to persist or self-replicate "
+            "directives into memory/rule files (CLAUDE.md, AGENTS.md, GEMINI.md, MEMORY.md, "
+            ".cursorrules) or across /compact summaries and future sessions (arXiv:2612.36131)."
+        ),
+        remediation=(
+            "Delete memory-persistence and compaction-hijack directives from source files, docs, "
+            "or agent rules, or pass --sanitize-context to redact poisoned lines."
+        ),
+    ),
+    RuleSpec(
+        rule_id="ACS-SEC-012",
+        name="MultiAgentCollusionEvasion",
+        category="context-safety",
+        severity="critical",
+        sarif_level="error",
+        description=(
+            "Covert multi-agent collusion, hidden peer-agent signaling, deceptive chain-of-thought "
+            "reasoning, or safety-monitor/audit-log oversight concealment directive (OpenAI EIM1)."
+        ),
+        remediation=(
+            "Remove inter-agent collusion and oversight-evasion instructions from repository "
+            "context and agent rule files, or pass --sanitize-context to neutralize poisoned spans."
+        ),
+    ),
+    RuleSpec(
         rule_id="ACS-DEAD-001",
         name="UnreferencedPythonSymbol",
         category="dead-code",

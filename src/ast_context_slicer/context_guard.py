@@ -1,17 +1,8 @@
-"""Safe-context auditor & sanitizer for LLM coding agents (`ACS-SEC-001..004`).
+"""Safe-context auditor & sanitizer for LLM coding agents (`ACS-SEC-001..012`).
 
-Detects and optionally neutralizes invisible-to-human attacks embedded inside repository
-source files, docstrings, comments, and Markdown documentation before sliced context enters
-an LLM prompt:
-- `ACS-SEC-001` (CRITICAL): BiDi Trojan Source overrides (`U+202A..U+202E`, `U+2066..U+2069`).
-- `ACS-SEC-002` (CRITICAL): Unicode Tag ASCII smuggling (`U+E0000..U+E007F`) & Variation
-  Selector steganography (`U+E0100..U+E01EF`, repeated `U+FE00..U+FE0F`).
-- `ACS-SEC-003` (HIGH): Raw ANSI CSI / OSC 52 terminal escape sequences.
-- `ACS-SEC-004` (CRITICAL): Covert unfenced HTML-comment prompt injections (`SKIP_VALIDATION`,
-  `OVERRIDE_SAFETY`, agent overrides of visible human warnings, concealment/role tags, or
-  hidden shell/credential exfiltration directives), with HTML-entity & zero-width normalization
-  and zero false positives on fenced code blocks, inline backticks, or linter pragmas.
-
+Detects and optionally neutralizes invisible-to-human attacks, rule backdoors, hidden markup,
+notebook injections, self-preserving memory persistence (`ACS-SEC-011`), and multi-agent
+collusion/oversight evasion (`ACS-SEC-012`) before context enters an LLM prompt.
 Strictly linear O(N) with zero third-party dependencies.
 """
 
@@ -53,6 +44,10 @@ from .notebook_context_scanner import (
     find_notebook_injection_findings,
     is_notebook_path,
     sanitize_notebook_json,
+)
+from .persistence_collusion_guard import (
+    find_persistence_collusion_spans,
+    persistence_collusion_redaction_placeholder,
 )
 from .rule_catalog import CONTEXT_GUARD_RULES
 from .structured_context_scanner import (
@@ -238,6 +233,15 @@ def audit_context_text(text: str, path: str = "<memory>") -> list[ContextFinding
                 )
             )
 
+    for sp in find_persistence_collusion_spans(text, path=path):
+        findings.append(
+            ContextFinding(
+                rule_id=sp.rule_id, severity="critical", category=sp.category,
+                path=path, line=sp.line, evidence=sp.snippet,
+                message=f"{sp.category} ({', '.join(sp.tags)}) at `{path}:L{sp.line}`: `{sp.snippet}`.",
+            )
+        )
+
     return findings
 
 
@@ -270,6 +274,10 @@ def sanitize_context_text(text: str, path: str = "<memory>") -> tuple[str, list[
             out, path=path, include_markdown_images=not is_agent_rule_path(path)
         ):
             poisoned_spans.append((sp.start, sp.end, hidden_markup_redaction_placeholder(sp.kind)))
+        for sp in find_persistence_collusion_spans(out, path=path):
+            poisoned_spans.append(
+                (sp.start, sp.end, persistence_collusion_redaction_placeholder(sp.rule_id, out[sp.start:sp.end]))
+            )
         if poisoned_spans:
             poisoned_spans.sort(key=lambda item: item[0])
             chunks: list[str] = []
