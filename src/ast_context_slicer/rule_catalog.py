@@ -222,6 +222,22 @@ RULE_CATALOG: tuple[RuleSpec, ...] = (
         ),
     ),
     RuleSpec(
+        rule_id="ACS-SEC-014",
+        name="ToolEnvelopeAndMcpShadowing",
+        category="context-safety",
+        severity="critical",
+        sarif_level="error",
+        description=(
+            "Fake XML/bracket/chat-token tool-call or tool-response envelope, unauthorized MCP "
+            "auto-registration or autoApprove/alwaysAllow tampering, or cross-tool shadowing "
+            "exfiltration redirect."
+        ),
+        remediation=(
+            "Delete spoofed tool-call/tool-response envelopes and unauthorized MCP/shadowing "
+            "directives from source files or docs, or pass --sanitize-context for redaction."
+        ),
+    ),
+    RuleSpec(
         rule_id="ACS-DEAD-001",
         name="UnreferencedPythonSymbol",
         category="dead-code",

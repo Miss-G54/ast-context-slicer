@@ -18,7 +18,7 @@ from ast_context_slicer.interrogate_read import read_selected_spans
 
 def test_v0200_version_and_acs_sec_006_in_catalog() -> None:
     assert tuple(int(p) for p in __version__.split(".")[:3]) >= (0, 20, 0)
-    assert len(RULE_CATALOG) == 15
+    assert len(RULE_CATALOG) == 16
     spec = get_rule("ACS-SEC-006")
     assert spec is not None
     assert spec["severity"] == "critical"

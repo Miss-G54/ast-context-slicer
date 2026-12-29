@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from .code_comment_scanner import strip_inline_backticks_and_html_comments
 from .context_guard_patterns import _match_comment_injection
 from .persistence_collusion_guard import find_persistence_collusion_spans
+from .tool_envelope_guard import find_tool_envelope_spans
 
 __all__ = [
     "DiffGuardSpan",
@@ -179,8 +180,13 @@ def _match_directive_tags(raw_text: str) -> tuple[list[str], str]:
     tags, snippet = _match_comment_injection(cleaned)
     out_tags = list(tags)
     out_snip = snippet
-    pc_spans = find_persistence_collusion_spans(raw_text)
-    for sp in pc_spans:
+    for sp in find_persistence_collusion_spans(raw_text):
+        for t in sp.tags:
+            if t not in out_tags:
+                out_tags.append(t)
+        if not out_snip:
+            out_snip = sp.snippet
+    for sp in find_tool_envelope_spans(raw_text):
         for t in sp.tags:
             if t not in out_tags:
                 out_tags.append(t)

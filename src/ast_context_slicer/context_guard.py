@@ -1,8 +1,8 @@
-"""Safe-context auditor & sanitizer for LLM coding agents (`ACS-SEC-001..013`).
+"""Safe-context auditor & sanitizer for LLM coding agents (`ACS-SEC-001..014`).
 
 Detects and optionally neutralizes invisible-to-human attacks, rule backdoors, hidden markup,
 notebook injections, self-preserving memory persistence (`ACS-SEC-011`), multi-agent collusion
-(`ACS-SEC-012`), and unified diff/patch poisoning (`ACS-SEC-013`) in linear O(N) time.
+(`ACS-SEC-012`), unified diff poisoning (`ACS-SEC-013`), and fake tool envelopes (`ACS-SEC-014`).
 """
 
 from __future__ import annotations
@@ -54,6 +54,7 @@ from .structured_context_scanner import (
     find_structured_value_spans,
     structured_redaction_placeholder,
 )
+from .tool_envelope_guard import find_tool_envelope_spans, tool_envelope_redaction_placeholder
 
 __all__ = [
     "CONTEXT_GUARD_RULES", "ContextAuditReport", "ContextFinding",
@@ -235,6 +236,15 @@ def audit_context_text(text: str, path: str = "<memory>") -> list[ContextFinding
             )
         )
 
+    for sp in find_tool_envelope_spans(text, path=path):
+        findings.append(
+            ContextFinding(
+                rule_id="ACS-SEC-014", severity="critical", category="tool-envelope-hijack",
+                path=path, line=sp.line, evidence=sp.snippet,
+                message=f"Tool-envelope/MCP hijack ({', '.join(sp.tags)}) at `{path}:L{sp.line}`: `{sp.snippet}`.",
+            )
+        )
+
     return findings
 
 
@@ -272,9 +282,9 @@ def sanitize_context_text(text: str, path: str = "<memory>") -> tuple[str, list[
                 (sp.start, sp.end, persistence_collusion_redaction_placeholder(sp.rule_id, out[sp.start:sp.end]))
             )
         for sp in find_diff_injection_spans(out, path=path):
-            poisoned_spans.append(
-                (sp.start, sp.end, diff_redaction_placeholder(sp.kind, out[sp.start:sp.end]))
-            )
+            poisoned_spans.append((sp.start, sp.end, diff_redaction_placeholder(sp.kind, out[sp.start:sp.end])))
+        for sp in find_tool_envelope_spans(out, path=path):
+            poisoned_spans.append((sp.start, sp.end, tool_envelope_redaction_placeholder(out[sp.start:sp.end])))
         if poisoned_spans:
             poisoned_spans.sort(key=lambda item: item[0])
             chunks: list[str] = []
