@@ -238,6 +238,22 @@ RULE_CATALOG: tuple[RuleSpec, ...] = (
         ),
     ),
     RuleSpec(
+        rule_id="ACS-SEC-015",
+        name="GitMetadataAndFilenamePoisoning",
+        category="context-safety",
+        severity="critical",
+        sarif_level="error",
+        description=(
+            "Zero-execution audit catching covert prompt injections, steganography, or clone-time "
+            "auto-exec RCE hooks in Git branch/tag/ref names, reflog/commit subjects, `.git/config`, "
+            "`.gitmodules`, and repository filenames/directory names."
+        ),
+        remediation=(
+            "Inspect and rename poisoned Git refs/filenames or remove dangerous `.git/config` "
+            "auto-exec hooks (`fsmonitor`, `sshCommand`, `ext::`) before running coding agents."
+        ),
+    ),
+    RuleSpec(
         rule_id="ACS-DEAD-001",
         name="UnreferencedPythonSymbol",
         category="dead-code",

@@ -25,7 +25,7 @@ def test_v0190_version_and_18_mcp_tools(tmp_path: Path) -> None:
     resp = srv.handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     assert resp is not None
     names = [t["name"] for t in resp["result"]["tools"]]
-    assert len(names) == 20
+    assert len(names) == 21
     assert "interrogate_target" in names
     assert "read_selected_spans" in names
 

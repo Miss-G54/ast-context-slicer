@@ -57,6 +57,7 @@ from .diff_impact import (
 )
 from .discovery import iter_source_files, matches_exclude
 from .fallback import slice_text_fallback
+from .git_meta_guard import audit_git_metadata_paths, audit_git_metadata_text
 from .impact import (
     ImpactReport,
     TransitiveCallerHit,
@@ -175,6 +176,8 @@ __all__ = [
     "audit_agent_rules_paths",
     "audit_context_paths",
     "audit_context_text",
+    "audit_git_metadata_paths",
+    "audit_git_metadata_text",
     "audit_pr_framing_file",
     "audit_pr_framing_text",
     "detect_observation_type",

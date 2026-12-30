@@ -21,6 +21,7 @@ from .cross_deps import slice_with_cross_imports
 from .dead_code import find_dead_symbols
 from .diff_budget import pack_results_to_budget, run_git_diff, slice_from_diff
 from .diff_impact import analyze_diff_impact
+from .git_meta_guard import audit_git_metadata_paths
 from .impact import analyze_impact
 from .import_graph import analyze_import_graph
 from .interrogate_mcp import dispatch_itr_mcp_tool
@@ -348,6 +349,17 @@ def dispatch_mcp_tool(root: Path, name: str, args: dict[str, Any]) -> str:
         if out_fmt not in ("json", "sarif", "text"):
             raise ValueError("format must be 'json', 'sarif', or 'text'")
         rep = audit_agent_rules_paths(jailed, root=root, exclude=parse_str_list(args, "exclude") or None)
+        if out_fmt == "text":
+            return format_context_audit_text(rep)
+        return json.dumps(rep.to_sarif() if out_fmt == "sarif" else rep.to_dict(), ensure_ascii=False, indent=2)
+
+    if name == "audit_git_metadata":
+        raw_paths = parse_str_list(args, "paths") or ["."]
+        jailed = [str(safe_resolve_path(p, root)) for p in raw_paths]
+        out_fmt = parse_str(args, "format", "json").strip().lower() or "json"
+        if out_fmt not in ("json", "sarif", "text"):
+            raise ValueError("format must be 'json', 'sarif', or 'text'")
+        rep = audit_git_metadata_paths(jailed, root=root, exclude=parse_str_list(args, "exclude") or None)
         if out_fmt == "text":
             return format_context_audit_text(rep)
         return json.dumps(rep.to_sarif() if out_fmt == "sarif" else rep.to_dict(), ensure_ascii=False, indent=2)

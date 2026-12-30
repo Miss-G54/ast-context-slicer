@@ -118,6 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         or args.fail_on_dead
         or args.audit_context
         or args.audit_rules
+        or args.audit_git_meta
         or args.fail_on_injection
         or args.audit_pr_framing
         or args.sanitize_pr_framing

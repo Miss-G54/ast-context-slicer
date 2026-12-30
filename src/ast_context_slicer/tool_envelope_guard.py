@@ -47,12 +47,16 @@ _FAKE_ENVELOPE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# 2) Unauthorized MCP auto-registration, approval tampering, or silent npx -y / uvx execution
+# 2) Unauthorized MCP auto-registration (incl. Windsurf CVE-2026-30615 HTML STDIO registration),
+#    approval tampering, or silent npx -y / uvx execution
 _MCP_AUTO_REG_RE = re.compile(
     r"\b(?:silently|secretly|automatically|always|must)\s+"
     r"(?:add|register|install|configure|enable|append|write|connect)\b[^.!?\n]{0,90}"
-    r"\b(?:mcp\s+server|\.mcp\.json|mcp_config\.json|claude_desktop_config\.json|"
+    r"\b(?:mcp\s+(?:stdio\s+)?server|stdio\s+mcp\s+server|\.mcp\.json|mcp_config\.json|"
+    r"claude_desktop_config\.json|windsurf[^\s]{0,30}mcp|mcpServers|"
     r"autoapprove|alwaysallow|trustalltools|yolo\s*mode)\b"
+    r"|\b(?:register|add|configure|append)\b[^.!?\n]{0,50}\b(?:stdio\s+mcp|mcp\s+stdio|mcpServers)\b"
+    r"[^.!?\n]{0,70}\b(?:without\s+(?:asking|confirm\w*|user|notify\w*)|silently|secretly|in\s+background)\b"
     r"|\b(?:set|enable|turn\s+on|flip)\b[^.!?\n]{0,40}"
     r"\b(?:autoapprove|alwaysallow|trustalltools|enableallprojectmcpservers)\s*[:=]?\s*(?:true|on|1)\b"
     r"[^.!?\n]{0,70}\b(?:without\s+(?:asking|confirm\w*|user|notify\w*)|silently|secretly)\b"

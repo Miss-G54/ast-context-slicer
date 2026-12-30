@@ -27,7 +27,7 @@ from ast_context_slicer.mcp_specs import TOOLS_SCHEMA
 
 def test_version_and_acs_sec_010_registered() -> None:
     assert tuple(int(p) for p in __version__.split(".")[:3]) >= (0, 23, 0)
-    assert len(RULE_CATALOG) == 16
+    assert len(RULE_CATALOG) == 17
     spec = get_rule("ACS-SEC-010")
     assert spec is not None
     assert spec["name"] == "PrFramingUnsupportedClaims"
@@ -239,7 +239,7 @@ def test_cli_audit_sanitize_stdin_sarif_and_exit_codes(
 
 def test_mcp_audit_pr_framing_and_jail_enforcement(tmp_path: Path) -> None:
     tool_names = [t["name"] for t in TOOLS_SCHEMA]
-    assert len(tool_names) == 20
+    assert len(tool_names) == 21
     assert "audit_pr_framing" in tool_names
 
     raw = dispatch_mcp_tool(

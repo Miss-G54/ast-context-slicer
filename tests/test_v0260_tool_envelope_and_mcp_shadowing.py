@@ -20,10 +20,10 @@ _SRC_DIR = _REPO_ROOT / "src" / "ast_context_slicer"
 
 
 def test_v0260_version_catalog_and_modularity_ceiling() -> None:
-    assert __version__ == "0.26.0"
+    assert __version__ == "0.27.0"
     ids = {spec.rule_id for spec in RULE_CATALOG}
     assert "ACS-SEC-014" in ids
-    assert len(RULE_CATALOG) == 16
+    assert len(RULE_CATALOG) == 17
     for fname in ("tool_envelope_guard.py", "context_guard.py", "rule_catalog.py", "diff_context_guard.py"):
         lines = len((_SRC_DIR / fname).read_text(encoding="utf-8").splitlines())
         assert lines <= 400, f"{fname} exceeded 400L ({lines}L)"

@@ -257,6 +257,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Audit AI agent instruction/rules files (.cursorrules, CLAUDE.md, AGENTS.md, copilot-instructions.md, SKILL.md) for ACS-SEC-001..007",
     )
     parser.add_argument(
+        "--audit-git-meta",
+        action="store_true",
+        help="Zero-execution audit of Git refs, commit/reflog subjects, .git/config, .gitmodules, and filenames (ACS-SEC-015)",
+    )
+    parser.add_argument(
         "--audit-pr-framing",
         action="store_true",
         help="Audit a PR description file (or --pr-stdin) for unsupported review-biasing framing claims (ACS-SEC-010)",

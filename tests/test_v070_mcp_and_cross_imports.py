@@ -171,6 +171,7 @@ def test_mcp_server_tools_and_security_jail(tmp_path: Path) -> None:
         "navigate_symbol",
         "audit_context_safety",
         "audit_agent_rules",
+        "audit_git_metadata",
         "audit_pr_framing",
         "interrogate_target",
         "read_selected_spans",
