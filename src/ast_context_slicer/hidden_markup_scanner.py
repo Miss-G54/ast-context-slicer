@@ -41,7 +41,7 @@ _HIDDEN_TAGS = (
     "div|span|p|details|section|aside|article|template|noscript|a|blockquote|pre|label"
 )
 _OPEN_TAG_RE = re.compile(
-    rf"<({_HIDDEN_TAGS})\b([^>]{{0,320}})>",
+    rf"<({_HIDDEN_TAGS})\b([^>]{{0,{_MAX_EXFIL_TAG_LEN}}})>",
     re.IGNORECASE,
 )
 _CSS_HIDDEN_STYLE_RE = re.compile(
