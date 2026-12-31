@@ -20,7 +20,7 @@ _SRC_DIR = _REPO_ROOT / "src" / "ast_context_slicer"
 
 
 def test_v0260_version_catalog_and_modularity_ceiling() -> None:
-    assert __version__ == "0.27.0"
+    assert __version__ == "0.27.1"
     ids = {spec.rule_id for spec in RULE_CATALOG}
     assert "ACS-SEC-014" in ids
     assert len(RULE_CATALOG) == 17

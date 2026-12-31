@@ -25,7 +25,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_version_and_acs_sec_013_registered() -> None:
-    assert __version__ == "0.27.0"
+    assert __version__ == "0.27.1"
     spec = get_rule("ACS-SEC-013")
     assert spec is not None
     assert spec["name"] == "UnifiedDiffContextPoisoning"

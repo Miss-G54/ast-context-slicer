@@ -150,6 +150,52 @@ class OutlineTransformer(ast.NodeTransformer):
         """Collapse oversized typed module-level data tables unless explicitly targeted."""
         return _compact_ann_assign(node, self.target_symbols)
 
+    def _outline_class_stmts(self, stmts: list[ast.stmt]) -> list[ast.stmt]:
+        retained: list[ast.stmt] = []
+        for item in stmts:
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                retained.append(self.visit(item))
+            elif isinstance(item, ast.Assign):
+                retained.append(_compact_assign(item, self.target_symbols))
+            elif isinstance(item, ast.AnnAssign):
+                retained.append(_compact_ann_assign(item, self.target_symbols))
+            elif isinstance(item, ast.If):
+                new_body = self._outline_class_stmts(item.body)
+                new_orelse = self._outline_class_stmts(item.orelse)
+                if new_body or new_orelse:
+                    item.body = new_body or [ast.Expr(value=ast.Constant(value=Ellipsis))]
+                    item.orelse = new_orelse
+                    retained.append(item)
+            elif isinstance(item, ast.Try):
+                new_body = self._outline_class_stmts(item.body)
+                new_orelse = self._outline_class_stmts(item.orelse)
+                new_final = self._outline_class_stmts(item.finalbody)
+                new_handlers = []
+                for h in item.handlers:
+                    hb = self._outline_class_stmts(h.body)
+                    if hb:
+                        h.body = hb
+                        new_handlers.append(h)
+                if new_body or new_handlers or new_orelse or new_final:
+                    item.body = new_body or [ast.Expr(value=ast.Constant(value=Ellipsis))]
+                    item.handlers = new_handlers
+                    item.orelse = new_orelse
+                    item.finalbody = new_final
+                    retained.append(item)
+            elif hasattr(ast, "Match") and isinstance(item, ast.Match):
+                kept_cases = []
+                for c in item.cases:
+                    cb = self._outline_class_stmts(c.body)
+                    if cb:
+                        c.body = cb
+                        kept_cases.append(c)
+                if kept_cases:
+                    item.cases = kept_cases
+                    retained.append(item)
+            elif isinstance(item, _CLASS_KEEP_TYPES):
+                retained.append(item)
+        return retained
+
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.AST:
         """Keep full class when targeted; otherwise outline methods, fields, and nested classes."""
         if self._matches_target(node.name):
@@ -162,15 +208,7 @@ class OutlineTransformer(ast.NodeTransformer):
 
         self._class_stack.append(node.name)
         try:
-            for item in node.body:
-                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                    retained.append(self.visit(item))
-                elif isinstance(item, ast.Assign):
-                    retained.append(_compact_assign(item, self.target_symbols))
-                elif isinstance(item, ast.AnnAssign):
-                    retained.append(_compact_ann_assign(item, self.target_symbols))
-                elif isinstance(item, _CLASS_KEEP_TYPES):
-                    retained.append(item)
+            retained.extend(self._outline_class_stmts(node.body))
         finally:
             self._class_stack.pop()
 

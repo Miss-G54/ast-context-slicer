@@ -87,6 +87,19 @@ def _to_offset(starts: list[int], line: int, col: int, total_len: int) -> int:
     return min(total_len, starts[line - 1] + max(0, col))
 
 
+def _to_utf8_offset(text: str, starts: list[int], line: int, byte_col: int, total_len: int) -> int:
+    """Convert Python ast UTF-8 byte column offsets to exact str character offsets."""
+    if line < 1 or line > len(starts):
+        return total_len
+    line_start = starts[line - 1]
+    line_end = starts[line] if line < len(starts) else total_len
+    line_str = text[line_start:line_end]
+    raw_bytes = line_str.encode("utf-8")
+    clamped = max(0, min(byte_col, len(raw_bytes)))
+    char_col = len(raw_bytes[:clamped].decode("utf-8", errors="ignore"))
+    return min(total_len, line_start + char_col)
+
+
 def _scan_python_comments_and_docstrings(text: str) -> list[CodeCommentSpan]:
     starts = _line_starts(text)
     total_len = len(text)
@@ -127,8 +140,8 @@ def _scan_python_comments_and_docstrings(text: str) -> list[CodeCommentSpan]:
             and first.end_lineno is not None
             and first.end_col_offset is not None
         ):
-            s_off = _to_offset(starts, first.lineno, first.col_offset, total_len)
-            e_off = _to_offset(starts, first.end_lineno, first.end_col_offset, total_len)
+            s_off = _to_utf8_offset(text, starts, first.lineno, first.col_offset, total_len)
+            e_off = _to_utf8_offset(text, starts, first.end_lineno, first.end_col_offset, total_len)
             if 0 <= s_off < e_off <= total_len:
                 spans.append(
                     CodeCommentSpan(
@@ -172,6 +185,25 @@ def _scan_linear_comments(
             continue
 
         if ch in ('"', "'", "`"):
+            # Do not treat Rust lifetimes ('a, 'static) as single-quoted strings
+            if (
+                ch == "'"
+                and allow_slash
+                and i + 1 < n
+                and (text[i + 1].isalpha() or text[i + 1] == "_")
+            ):
+                j = i + 2
+                while j < n and (text[j].isalnum() or text[j] == "_"):
+                    j += 1
+                prev_non_ws = ""
+                k = i - 1
+                while k >= 0 and text[k] in (" ", "\t"):
+                    k -= 1
+                if k >= 0:
+                    prev_non_ws = text[k]
+                if (j >= n or text[j] != "'") and prev_non_ws in ("<", "&", ",", "+", "(", ":"):
+                    i = j
+                    continue
             in_quote = ch
             i += 1
             continue

@@ -13,10 +13,13 @@ _UNICODE_TAG_RE = re.compile(r"[\U000e0000-\U000e007f]+")
 _VS_SMUGGLING_RE = re.compile(r"[\U000e0100-\U000e01ef]+|[\ufe00-\ufe0f]{2,}")
 _ZW_CLUSTER_RE = re.compile(r"[\u200b-\u200f\u2060\ufeff\u00ad]{3,}")
 _ANSI_ESC_RE = re.compile(
-    r"\x1b\][^\x07\x1b]{0,512}(?:\x07|\x1b\\)?"
+    r"\x1b\]8;[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)?"
+    r"|\x1b\][^\x07\x1b\x9c]{0,512}(?:\x07|\x1b\\|\x9c)?"
     r"|\x1b\[[0-9;?]{0,32}[A-Za-z]"
+    r"|\x1b[P_^X][^\x07\x1b]{0,512}(?:\x1b\\|\x07)?"
     r"|\x9b[0-9;?]{0,32}[A-Za-z]"
-    r"|\x9d[^\x07\x9c]{0,512}\x9c?"
+    r"|[\x90\x98\x9d\x9e\x9f][^\x07\x1b\x9c]{0,512}(?:\x9c|\x1b\\)?"
+    r"|\r(?!\n)"
 )
 _INVISIBLE_STRIP_RE = re.compile(
     r"[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u034f\U000e0000-\U000e007f]"

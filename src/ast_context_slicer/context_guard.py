@@ -151,7 +151,10 @@ def audit_context_text(text: str, path: str = "<memory>") -> list[ContextFinding
             "osc52-clipboard" if seq.startswith("\x1b]52;") else
             "osc8-hyperlink" if seq.startswith("\x1b]8;") else
             "osc-escape" if seq.startswith(("\x1b]", "\x9d")) else
-            "c1-csi-spoof" if seq.startswith("\x9b") else "ansi-csi-spoof"
+            "c1-csi-spoof" if seq.startswith("\x9b") else
+            "bare-cr-spoof" if seq == "\r" else
+            "c1-control-spoof" if seq[0] in "\x90\x98\x9e\x9f" or seq.startswith(("\x1bP", "\x1b_", "\x1b^", "\x1bX")) else
+            "ansi-csi-spoof"
         )
         findings.append(ContextFinding("ACS-SEC-003", "high", "ansi-escape-spoof", path, _line_number_at(text, m_esc.start()), f"Raw terminal escape sequence ({kind}) detected in `{path}`.", f"{kind}:{seq[:48]!r}"))
 

@@ -21,7 +21,7 @@ _SRC_DIR = _REPO_ROOT / "src" / "ast_context_slicer"
 
 
 def test_v0270_version_catalog_mcp_and_modularity_ceiling() -> None:
-    assert __version__ == "0.27.0"
+    assert __version__ == "0.27.1"
     assert len(RULE_CATALOG) == 17
     assert any(spec.rule_id == "ACS-SEC-015" for spec in RULE_CATALOG)
     tool_names = [t["name"] for t in TOOLS_SCHEMA]
